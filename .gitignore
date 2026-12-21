@@ -1,0 +1,10 @@
+bin/
+obj/
+data/
+config/ReleaseNoteConfig.json
+config/settings.json
+*.p8
+*.user
+.vs/
+publish/
+dist/

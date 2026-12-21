@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ReleaseNoteTool</AssemblyName>
+    <RootNamespace>ReleaseNoteTool</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- 当前程序版本，发布新版本时修改这里；更新清单中的 version 需大于此值 -->
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 安装程序源码、发布输出与分发包不属于主程序编译范围 -->
+    <Compile Remove="installer\**;publish\**;dist\**" />
+    <EmbeddedResource Remove="installer\**;publish\**;dist\**" />
+    <None Remove="installer\**;publish\**;dist\**" />
+  </ItemGroup>
+
+  </Project>
