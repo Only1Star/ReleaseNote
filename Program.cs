@@ -43,7 +43,6 @@ internal static class Program
             string? configPath = null, filePath = null, xlsxPath = null, version = null, outPath = null;
             bool download = false, printPreview = false, printLocales = false, ascCheck = false;
             bool checkUpdate = false, downloadUpdate = false;
-            string? manifestUrl = null;
             string? issuer = null, keyId = null, keyPath = null, appId = null, bundleId = null, versionId = null, scriptJson = null;
             for (int i = 1; i < args.Length; i++)
             {
@@ -68,25 +67,15 @@ internal static class Program
                     case "--script-json": scriptJson = Next(); break;
                     case "--check-update": checkUpdate = true; break;
                     case "--download-update": downloadUpdate = true; checkUpdate = true; break;
-                    case "--manifest-url": manifestUrl = Next(); break;
                     default: throw new ArgumentException("未知参数: " + args[i]);
                 }
             }
             if (checkUpdate)
             {
-                var url = manifestUrl;
-                if (string.IsNullOrWhiteSpace(url) && File.Exists(AppPaths.SettingsPath))
-                {
-                    try
-                    {
-                        var s = SettingsStorage.Load(AppPaths.SettingsPath);
-                        url = s.UpdateManifestUrl;
-                    }
-                    catch { /* 忽略 */ }
-                }
-                if (string.IsNullOrWhiteSpace(url))
-                    throw new ArgumentException("缺少 --manifest-url（或先在界面“配置”页签保存更新清单 URL）");
+                // 固定使用 GitHub Release 模式（仓库地址不可更改）
+                var url = UpdateService.DefaultSource;
                 Console.WriteLine($"当前版本: v{UpdateService.CurrentVersionText}");
+                Console.WriteLine($"Git 地址: {url}");
                 var info = await UpdateService.CheckForUpdateAsync(url);
                 if (info == null)
                 {

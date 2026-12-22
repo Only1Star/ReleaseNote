@@ -111,9 +111,8 @@ public class AscSettings
     public string AppStoreVersionId { get; set; } = "";
     public string LastVersion { get; set; } = "";
 
-    // 软件更新
+    // 软件更新（固定使用 GitHub Release 模式，仓库见 UpdateService.DefaultGitHubRepo）
     public bool AutoCheckUpdate { get; set; } = true;
-    public string UpdateManifestUrl { get; set; } = "";
     public string SkippedUpdateVersion { get; set; } = "";
 }
 

@@ -11,7 +11,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- 当前程序版本，发布新版本时修改这里；更新清单中的 version 需大于此值 -->
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <!-- 远端仓库为 SHA-256 对象格式，部分 SDK 的 SourceLink 不支持该哈希格式，关闭源码链接查询 -->
     <EnableSourceLink>false</EnableSourceLink>
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>

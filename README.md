@@ -97,33 +97,27 @@ dotnet build -c Release
 
 ## 自动检查更新 / 主动更新
 
+- **更新模式**：GitHub Release。程序检查公开仓库 `Only1Star/ReleaseNote` 的所有 Release（忽略 draft），把 tag 版本号（如 `v1.0.1`）与当前程序版本比较；不会根据 commit 或改代码自动更新，**必须发布 Release**。
 - **主动更新**：顶部工具栏或“配置”页签 → “软件更新”中点击 **检查更新**；发现新版本会弹出提示，可选择 **立即更新** / **稍后** / **跳过此版本**。
-- **自动检查**：默认勾选“启动时自动检查更新”，程序启动后按配置的更新清单地址后台检查；有更新时弹出提示。
+- **自动检查**：默认勾选“启动时自动检查更新”，程序启动后后台检查 GitHub Release；有更新时弹出提示。
 - **更新提示弹窗可以关闭**：右上角关闭按钮、`Esc` 或“稍后”都会关闭弹窗（不更新）；选择“跳过此版本”后，后续自动检查不再提示该版本，但主动点击“检查更新”仍会提示。
-- 更新清单地址在“配置”页签 → “软件更新” → **更新清单 URL / 路径** 中填写，支持 `http://` / `https://`、本地文件路径和 UNC 共享路径（如 `\\server\share\update.json`），无需修改程序代码；点击“保存配置”后写入 `%APPDATA%\ReleaseNoteTool\config\settings.json` 的 `UpdateManifestUrl`。
+- 更新源固定为公开仓库 `Only1Star/ReleaseNote`，界面不再提供修改入口；“配置”页签中仅保留“检查更新”按钮。检查到新版本时，弹窗中会显示可点击的 **Git 地址** 超链接，点击后在浏览器打开 `https://github.com/Only1Star/ReleaseNote`（不可编辑）。
 - 当前程序版本来自 `ReleaseNoteTool.csproj` 的 `<Version>`，发布新版本时递增该值并重新构建。
 
-### 更新清单格式
+### GitHub Release 约定
 
-```json
-{
-  "version": "1.0.1",
-  "url": "ReleaseNoteTool-1.0.1.zip",
-  "notes": "1. 修复...\n2. 新增...",
-  "sha256": "安装包 SHA256（可选）"
-}
-```
+- **版本号**：取 Release 的 `tag_name`，去掉 `v` 前缀后按 `主.次.修订` 比较（如 `v1.0.1`）；只有大于当前程序版本才会提示更新，`draft` 会被忽略，`prerelease` 也参与比较。
+- **更新说明**：使用 Release 正文（`body`）。
+- **更新包附件**：程序自动选择 Release 附件中的 `ReleaseNoteTool-*-win-x64.zip`（优先带 `win-x64` 的 zip，其次普通 zip，再次非 Setup 的 `ReleaseNoteTool*.exe`）；**请勿只上传 `Setup-*.exe`**，否则没有可用更新包。
+- **校验**：使用 GitHub 附件的 `digest`（`sha256:...`）做 SHA256 校验；没有 digest 时跳过校验。
+- 弹窗中的 Git 地址超链接可直接在浏览器打开仓库页面并手动下载 Release 附件。
 
-- `version`：新版本号，只有大于当前程序版本才会提示更新。
-- `url`：更新包地址，可为 `http/https` 地址、本地路径、UNC 路径；相对路径相对于清单所在位置解析。更新包支持 **zip** 或 **单个 exe**。
-- `notes`：更新说明，显示在更新弹窗中（可用 `\n` 换行）。
-- `sha256`：可选，下载后校验，防止文件损坏或被替换；可用 `certutil -hashfile 文件 SHA256` 或 `Get-FileHash 文件 -Algorithm SHA256` 生成。
+### 发布新版本步骤
 
-### 制作更新包
-
-1. 递增 `ReleaseNoteTool.csproj` 中的 `<Version>` 并执行 `build.bat`。
-2. 将 `bin\Release\net8.0-windows\` 下的 `ReleaseNoteTool.exe`、`ReleaseNoteTool.dll`、`ReleaseNoteTool.deps.json`、`ReleaseNoteTool.runtimeconfig.json`（以及任何依赖文件）打包为 zip；zip 根目录或唯一子目录中需包含 `ReleaseNoteTool.exe`。
-3. 把 zip 和更新清单 JSON 放到可访问的 HTTP 服务器或共享目录，并把清单 URL/路径填到“配置”页签的软件更新中。
+1. 递增 `ReleaseNoteTool.csproj` 中的 `<Version>`（例如 `1.0.1`）。
+2. 执行 `build_dist.bat`，生成 `dist\ReleaseNoteTool-1.0.1-win-x64.zip` 和 Setup 安装包。
+3. 在 GitHub 仓库创建 Release，tag 填 `v1.0.1`（需与程序版本一致且大于旧版本），正文填写更新说明，上传 `dist\ReleaseNoteTool-1.0.1-win-x64.zip` 作为附件（Setup 安装包可选上传）。
+4. 已安装旧版本的用户启动程序或点击“检查更新”时即可发现并自动更新。
 
 更新时程序会下载更新包到 `%APPDATA%\ReleaseNoteTool\update\`，校验后通过 PowerShell 脚本等待程序退出 → 覆盖程序目录文件 → 自动重启新版本；若程序安装在 `C:\Program Files\` 等只读目录，会请求管理员权限（UAC）。安装结果写入 `%APPDATA%\ReleaseNoteTool\update\last-update.log`。
 
@@ -157,9 +151,9 @@ ReleaseNoteTool.exe --cli --config path\to\ReleaseNoteConfig.json --download --v
 ReleaseNoteTool.exe --cli --config path\to\ReleaseNoteConfig.json --file data\releaseNote.xlsx --version 1.27 --print-preview
 ReleaseNoteTool.exe --cli --config path\to\ReleaseNoteConfig.json --file data\releaseNote.xlsx --version 1.27 --script-json versions.json
 ReleaseNoteTool.exe --cli --asc-check --issuer <issuerId> --key-id <keyId> --key <AuthKey.p8> --app-id <appId> --version 1.27
-:: 检查更新 / 下载更新包（不传 --manifest-url 时读取界面保存的更新清单地址）
-ReleaseNoteTool.exe --cli --check-update --manifest-url https://example.com/ReleaseNoteTool-update.json
-ReleaseNoteTool.exe --cli --download-update --manifest-url https://example.com/ReleaseNoteTool-update.json
+:: 检查更新 / 下载更新包（GitHub Release 模式，固定仓库 Only1Star/ReleaseNote）
+ReleaseNoteTool.exe --cli --check-update
+ReleaseNoteTool.exe --cli --download-update
 ```
 
 ## 文件说明
@@ -177,7 +171,7 @@ ReleaseNoteTool.exe --cli --download-update --manifest-url https://example.com/R
 | `ReleaseNoteParser.cs` | Release Notes / AppleStoreStrings 解析与预览生成 |
 | `AppStoreConnectClient.cs` | App Store Connect API 客户端（查询版本、更新本地化） |
 | `ScriptGenerator.cs` | 网页版浏览器脚本生成（备用） |
-| `UpdateService.cs` | 读取更新清单、版本比较、下载/校验/解压更新包、启动覆盖安装脚本 |
+| `UpdateService.cs` | GitHub Release 检查更新（tag 版本比较、选择附件、digest 校验；兼容旧清单 JSON）、下载/解压更新包、启动覆盖安装脚本 |
 | `UpdateDialog.cs` | 发现新版本的提示弹窗（立即更新 / 稍后 / 跳过此版本，可关闭） |
 | `installer/Setup.cs` | 安装程序源码（.NET Framework 4.x WinForms，支持选择目录、快捷方式、卸载脚本和注册表注册） |
 | `build_dist.ps1` / `build_dist.bat` | 一键生成自包含单文件、便携/更新 zip 和 Setup 安装包到 `dist\` |

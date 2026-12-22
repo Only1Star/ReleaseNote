@@ -42,7 +42,6 @@ public class MainForm : Form
 
     // 软件更新页签内容
     private readonly CheckBox _chkAutoUpdate = new();
-    private readonly TextBox _txtUpdateUrl = new();
     private readonly Button _btnConfigCheckUpdate = new();
     private readonly Label _lblCurrentVersion = new();
     private readonly Label _lblUpdateStatus = new();
@@ -343,11 +342,10 @@ public class MainForm : Form
         _chkAutoUpdate.Checked = true;
         AddFullRow(_chkAutoUpdate);
 
-        _txtUpdateUrl.PlaceholderText = "更新清单 JSON 地址，例如 https://example.com/ReleaseNoteTool-update.json 或 \\\\server\\share\\update.json";
         _btnConfigCheckUpdate.Text = "检查更新";
         _btnConfigCheckUpdate.AutoSize = true;
         _btnConfigCheckUpdate.Click += BtnCheckUpdate_Click;
-        AddField("更新清单 URL / 路径", _txtUpdateUrl, _btnConfigCheckUpdate);
+        AddFullRow(_btnConfigCheckUpdate);
 
         _lblCurrentVersion.AutoSize = true;
         _lblCurrentVersion.ForeColor = Color.DimGray;
@@ -364,8 +362,9 @@ public class MainForm : Form
             AutoSize = true,
             MaximumSize = new Size(1100, 0),
             ForeColor = Color.DimGray,
-            Text = "更新清单 JSON 格式：{\"version\":\"1.0.1\",\"url\":\"ReleaseNoteTool-1.0.1.zip\",\"notes\":\"更新说明\",\"sha256\":\"可选\"}。" +
-                   "url 可为 zip（包含 ReleaseNoteTool.exe 及同目录 dll 等文件）或单个 exe；相对路径相对于清单地址解析，支持 http/https、本地路径和 UNC 共享路径。" +
+            Text = "GitHub Release 更新模式：固定使用仓库 " + UpdateService.DefaultGitHubRepo +
+                   "（不可更改），检查其 tag 版本号最大的 Release（如 v1.0.1，需大于当前版本），并下载附件中的 ReleaseNoteTool-*-win-x64.zip 覆盖更新；" +
+                   "Release 正文作为更新说明，附件 digest 用作 SHA256 校验。Git 地址会在更新弹窗中以超链接显示，点击即可打开。" +
                    "点击“检查更新”或顶部“检查更新”可主动检查；发现新版本后可选择立即更新、稍后或跳过此版本。",
         }, 2);
 
@@ -959,7 +958,6 @@ public class MainForm : Form
                 _txtVersion.Text = s.LastVersion;
 
                 _chkAutoUpdate.Checked = s.AutoCheckUpdate;
-                _txtUpdateUrl.Text = s.UpdateManifestUrl ?? "";
                 _skippedUpdateVersion = s.SkippedUpdateVersion ?? "";
             }
         }
@@ -1021,7 +1019,6 @@ public class MainForm : Form
                 LastVersion = _txtVersion.Text.Trim(),
 
                 AutoCheckUpdate = _chkAutoUpdate.Checked,
-                UpdateManifestUrl = _txtUpdateUrl.Text.Trim(),
                 SkippedUpdateVersion = _skippedUpdateVersion,
             };
             SettingsStorage.Save(_settingsPath, s);
@@ -1498,12 +1495,7 @@ public class MainForm : Form
     {
         if (_autoUpdateChecked) return;
         _autoUpdateChecked = true;
-        var url = _txtUpdateUrl.Text.Trim();
-        if (url.Length == 0)
-        {
-            Log("[更新] 未填写更新清单 URL / 路径，跳过启动时自动检查更新");
-            return;
-        }
+        var url = UpdateService.DefaultSource;
         try
         {
             Log($"[更新] 启动时自动检查更新: {url}");
@@ -1538,14 +1530,7 @@ public class MainForm : Form
     {
         if (_busy) return;
         SaveSettingsFromUi();
-        var url = _txtUpdateUrl.Text.Trim();
-        if (url.Length == 0)
-        {
-            Warn("请先在“配置”页签的“软件更新”中填写更新清单 URL / 路径，再检查更新。");
-            _tabs.SelectedIndex = 0;
-            _txtUpdateUrl.Focus();
-            return;
-        }
+        var url = UpdateService.DefaultSource;
 
         SetBusy(true, "正在检查更新...");
         Log($"[更新] 手动检查更新: {url}");
@@ -1648,7 +1633,7 @@ public class MainForm : Form
                     "更新失败:\r\n" + ex.Message + "\r\n\r\n是否用浏览器/资源管理器打开更新包地址手动下载？",
                     "更新失败", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
             {
-                OpenLocation(info.Url);
+                OpenLocation(string.IsNullOrWhiteSpace(info.RepositoryUrl) ? info.Url : info.RepositoryUrl);
             }
         }
     }

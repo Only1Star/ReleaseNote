@@ -46,7 +46,7 @@ ReleaseNote 工具 v$version 使用说明
    - Google 账号凭据：OAuth 用户凭据 JSON (authorized_user，包含 client_id/client_secret/refresh_token)
      点“从 Google 凭据 JSON 导入...”可导入 authorized_user JSON
    - iOS 文案配置（导入 ReleaseNoteConfig.json 中的 iosConfig）
-   - 软件更新：如需自动检查更新，填写更新清单 JSON 的 URL 或共享路径
+   - 软件更新：固定使用 GitHub Release 模式（仓库 Only1Star/ReleaseNote，不可更改），检查更新弹窗中可点击 Git 地址超链接
 3. 在顶部填写版本号，点击“下载 GoogleSheet 并解析”，在“预览文本”/“iOS 本地化预览”页签核对内容。
 4. 在“上传 iOS”页签填写 App Store Connect API 设置，查询版本并上传；无 API Key 时可使用“生成浏览器脚本(备用)”页签。
 5. 所有账号/配置/下载数据保存在当前用户目录 %APPDATA%\ReleaseNoteTool，不写入程序目录。

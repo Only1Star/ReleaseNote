@@ -83,9 +83,16 @@ public class UpdateDialog : Form
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         root.Controls.Add(bottom, 0, 3);
 
+        var linkTarget = !string.IsNullOrWhiteSpace(info.RepositoryUrl)
+            ? info.RepositoryUrl
+            : (string.IsNullOrWhiteSpace(info.ReleasePageUrl) ? info.Url : info.ReleasePageUrl);
         var link = new LinkLabel
         {
-            Text = IsHttpUrl(info.Url) ? "下载地址: " + info.Url : "更新包: " + info.Url,
+            Text = !string.IsNullOrWhiteSpace(info.RepositoryUrl)
+                ? "Git 地址: " + linkTarget
+                : (IsHttpUrl(linkTarget)
+                    ? (string.IsNullOrWhiteSpace(info.ReleasePageUrl) ? "下载地址: " + linkTarget : "Release 页面: " + linkTarget)
+                    : "更新包: " + linkTarget),
             AutoSize = false,
             Dock = DockStyle.Fill,
             AutoEllipsis = true,
@@ -93,7 +100,7 @@ public class UpdateDialog : Form
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = new Padding(0, 0, 8, 0),
         };
-        link.LinkClicked += (_, _) => OpenDownloadLocation(info.Url);
+        link.LinkClicked += (_, _) => OpenDownloadLocation(linkTarget);
         bottom.Controls.Add(link, 0, 0);
 
         var buttons = new FlowLayoutPanel
