@@ -2,53 +2,29 @@ using System.Text.Json.Serialization;
 
 namespace ReleaseNoteTool;
 
-public class GoogleServiceAccount
+/// <summary>Google OAuth 用户凭据（authorized_user，使用 refresh_token 换取访问令牌）。</summary>
+public class GoogleOAuthCredential
 {
     [JsonPropertyName("type")]
-    public string Type { get; set; } = "service_account";
-
-    [JsonPropertyName("project_id")]
-    public string? ProjectId { get; set; }
-
-    [JsonPropertyName("private_key_id")]
-    public string? PrivateKeyId { get; set; }
-
-    [JsonPropertyName("private_key")]
-    public string PrivateKey { get; set; } = "";
-
-    [JsonPropertyName("client_email")]
-    public string ClientEmail { get; set; } = "";
+    public string Type { get; set; } = "authorized_user";
 
     [JsonPropertyName("client_id")]
-    public string? ClientId { get; set; }
+    public string ClientId { get; set; } = "";
 
     [JsonPropertyName("client_secret")]
-    public string? ClientSecret { get; set; }
+    public string ClientSecret { get; set; } = "";
 
     [JsonPropertyName("refresh_token")]
-    public string? RefreshToken { get; set; }
+    public string RefreshToken { get; set; } = "";
 
     [JsonPropertyName("token_uri")]
-    public string TokenUri { get; set; } = "https://oauth2.googleapis.com/token";
-
-    /// <summary>是否为 OAuth 用户凭据（authorized_user，使用 refresh_token 换取访问令牌）。</summary>
-    [JsonIgnore]
-    public bool IsAuthorizedUser =>
-        string.Equals(Type, "authorized_user", StringComparison.OrdinalIgnoreCase) ||
-        (!string.IsNullOrWhiteSpace(RefreshToken) &&
-         !string.IsNullOrWhiteSpace(ClientId) &&
-         !string.IsNullOrWhiteSpace(ClientSecret));
+    public string TokenUri { get; set; } = GoogleFixed.TokenUri;
 
     [JsonIgnore]
     public bool HasAuthorizedUserCredentials =>
         !string.IsNullOrWhiteSpace(ClientId) &&
         !string.IsNullOrWhiteSpace(ClientSecret) &&
         !string.IsNullOrWhiteSpace(RefreshToken);
-
-    [JsonIgnore]
-    public bool HasServiceAccountCredentials =>
-        !string.IsNullOrWhiteSpace(ClientEmail) &&
-        !string.IsNullOrWhiteSpace(PrivateKey);
 }
 
 public class IosConfig
@@ -82,7 +58,7 @@ public class ReleaseNoteConfig
     public string ReleaseNoteId { get; set; } = "";
 
     [JsonPropertyName("auth")]
-    public GoogleServiceAccount Auth { get; set; } = new();
+    public GoogleOAuthCredential Auth { get; set; } = new();
 
     [JsonPropertyName("iosConfig")]
     public IosConfig IosConfig { get; set; } = new();
@@ -101,15 +77,8 @@ public class ReleaseNoteConfig
                      ?? throw new InvalidOperationException("配置文件内容为空: " + path);
         if (string.IsNullOrWhiteSpace(config.ReleaseNoteId))
             throw new InvalidOperationException("配置缺少 releaseNoteId: " + path);
-        if (config.Auth.IsAuthorizedUser)
-        {
-            if (!config.Auth.HasAuthorizedUserCredentials)
-                throw new InvalidOperationException("配置缺少 Google authorized_user 凭据（client_id / client_secret / refresh_token）: " + path);
-        }
-        else if (!config.Auth.HasServiceAccountCredentials)
-        {
-            throw new InvalidOperationException("配置缺少 Google 服务账号 auth 信息 (client_email / private_key): " + path);
-        }
+        if (!config.Auth.HasAuthorizedUserCredentials)
+            throw new InvalidOperationException("配置缺少 Google authorized_user 凭据（client_id / client_secret / refresh_token）: " + path);
         return config;
     }
 }
@@ -127,9 +96,7 @@ public class AscSettings
 {
     // Google 账号 / GoogleSheet
     public string ReleaseNoteId { get; set; } = "";
-    public string GoogleClientEmail { get; set; } = "";
-    public string GooglePrivateKey { get; set; } = "";
-    // OAuth authorized_user 凭据（与上面的服务账号二选一；两者都完整时优先使用 OAuth 用户凭据）
+    // OAuth authorized_user 凭据
     public string GoogleClientId { get; set; } = "";
     public string GoogleClientSecret { get; set; } = "";
     public string GoogleRefreshToken { get; set; } = "";

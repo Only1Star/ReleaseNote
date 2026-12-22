@@ -138,29 +138,19 @@ internal static class Program
                 bool useOAuth = !string.IsNullOrWhiteSpace(s.GoogleClientId)
                                 && !string.IsNullOrWhiteSpace(s.GoogleClientSecret)
                                 && !string.IsNullOrWhiteSpace(s.GoogleRefreshToken);
-                bool useServiceAccount = !useOAuth && !string.IsNullOrWhiteSpace(s.GoogleClientEmail)
-                                         && !string.IsNullOrWhiteSpace(s.GooglePrivateKey);
-                if (string.IsNullOrWhiteSpace(sid) || (!useOAuth && !useServiceAccount))
-                    throw new InvalidOperationException("用户配置中缺少 GoogleSheet 或 Google 凭据信息，请先在界面“配置”页签填写并保存");
+                if (string.IsNullOrWhiteSpace(sid) || !useOAuth)
+                    throw new InvalidOperationException("用户配置中缺少 GoogleSheet 或 Google OAuth (authorized_user) 凭据信息，请先在界面“配置”页签填写并保存");
                 config = new ReleaseNoteConfig
                 {
                     ReleaseNoteId = sid,
-                    Auth = useOAuth
-                        ? new GoogleServiceAccount
-                        {
-                            Type = "authorized_user",
-                            ClientId = s.GoogleClientId,
-                            ClientSecret = s.GoogleClientSecret,
-                            RefreshToken = s.GoogleRefreshToken,
-                            TokenUri = GoogleFixed.TokenUri,
-                        }
-                        : new GoogleServiceAccount
-                        {
-                            Type = "service_account",
-                            ClientEmail = s.GoogleClientEmail,
-                            PrivateKey = s.GooglePrivateKey,
-                            TokenUri = GoogleFixed.TokenUri,
-                        },
+                    Auth = new GoogleOAuthCredential
+                    {
+                        Type = "authorized_user",
+                        ClientId = s.GoogleClientId,
+                        ClientSecret = s.GoogleClientSecret,
+                        RefreshToken = s.GoogleRefreshToken,
+                        TokenUri = GoogleFixed.TokenUri,
+                    },
                     IosConfig = s.IosConfig ?? new IosConfig(),
                 };
             }

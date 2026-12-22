@@ -137,7 +137,7 @@ public static class DpapiProtector
 }
 
 /// <summary>
-/// settings.json 读写：凭据字段（服务账号私钥、OAuth client_id / client_secret / refresh_token）
+/// settings.json 读写：凭据字段（OAuth client_id / client_secret / refresh_token）
 /// 落盘前用 DPAPI 加密；读取时自动解密，并兼容旧版明文文件（自动迁移为加密保存）。
 /// </summary>
 public static class SettingsStorage
@@ -160,7 +160,6 @@ public static class SettingsStorage
         var settings = JsonSerializer.Deserialize<AscSettings>(json, ReadOptions) ?? new AscSettings();
 
         bool needsMigration = false;
-        settings.GooglePrivateKey = DecryptField(settings.GooglePrivateKey, nameof(AscSettings.GooglePrivateKey), ref needsMigration);
         settings.GoogleClientId = DecryptField(settings.GoogleClientId, nameof(AscSettings.GoogleClientId), ref needsMigration);
         settings.GoogleClientSecret = DecryptField(settings.GoogleClientSecret, nameof(AscSettings.GoogleClientSecret), ref needsMigration);
         settings.GoogleRefreshToken = DecryptField(settings.GoogleRefreshToken, nameof(AscSettings.GoogleRefreshToken), ref needsMigration);
@@ -198,7 +197,6 @@ public static class SettingsStorage
         // 克隆一份再加密，避免修改调用方内存中的明文设置
         var copy = JsonSerializer.Deserialize<AscSettings>(
             JsonSerializer.Serialize(settings, ReadOptions), ReadOptions) ?? new AscSettings();
-        copy.GooglePrivateKey = DpapiProtector.Protect(copy.GooglePrivateKey);
         copy.GoogleClientId = DpapiProtector.Protect(copy.GoogleClientId);
         copy.GoogleClientSecret = DpapiProtector.Protect(copy.GoogleClientSecret);
         copy.GoogleRefreshToken = DpapiProtector.Protect(copy.GoogleRefreshToken);

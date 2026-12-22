@@ -4,7 +4,7 @@ Windows 桌面工具（C# WinForms，.NET 8）：下载 GoogleSheet → 解析 E
 
 逻辑对齐 wmtools 中的 `FuncReleaseNote.js` 与 `PageReleaseNote.vue`：
 
-- **下载**：用 Google 服务账号或 OAuth 用户凭据（`authorized_user`）调用 Drive API 把 `releaseNoteId` 对应的 GoogleSheet 导出为 `releaseNote.xlsx`
+- **下载**：用 OAuth 用户凭据（`authorized_user`）调用 Drive API 把 `releaseNoteId` 对应的 GoogleSheet 导出为 `releaseNote.xlsx`
 - **解析**：读取 `Release Notes` 工作表（第 3 列匹配版本号，第 1 行是语言代码）和 `AppleStoreStrings` 工作表
 - **预览**：生成与 `ParseReleaseNote` 完全一致的 `<语言标签>…</语言标签>` 文本
 - **上传 iOS**：
@@ -66,9 +66,8 @@ dotnet build -c Release
 
 - **“配置”页签**可输入/导入：
   - **GoogleSheet ID 或链接**：填纯 ID 或粘贴 `https://docs.google.com/spreadsheets/d/.../edit` 链接均可
-  - **Google 账号凭据（两种格式二选一）**：
-    - **服务账号 JSON (`service_account`)**：`client_email` + `private_key`，可直接填写，或点 **“从 Google 凭据 JSON 导入...”** 选择 Google Cloud 下载的服务账号密钥 JSON；
-    - **OAuth 用户凭据 JSON (`authorized_user`)**：`client_id` + `client_secret` + `refresh_token`，可在“方式二：OAuth 用户凭据”中直接填写，或点 **“从 Google 凭据 JSON 导入...”** 选择如下格式文件：
+  - **Google 账号凭据（仅支持 OAuth 用户凭据 `authorized_user`）**：
+    - **OAuth 用户凭据 JSON (`authorized_user`)**：`client_id` + `client_secret` + `refresh_token`，可在“OAuth 用户凭据 (authorized_user)”中直接填写，或点 **“从 Google 凭据 JSON 导入...”** 选择如下格式文件：
 
       ```json
       {
@@ -84,14 +83,14 @@ dotnet build -c Release
       - token 含 Drive scope（`drive` / `drive.readonly` / `drive.file`）时，用 Drive 导出接口 `https://www.googleapis.com/drive/v3/files/{fileId}/export` 导出 xlsx；
       - token 仅含 Sheets scope（`spreadsheets.readonly` / `spreadsheets`，例如只授权了 `https://www.googleapis.com/auth/spreadsheets.readonly`）时，自动改用 Google Sheets API（`https://sheets.googleapis.com/v4/spreadsheets/{fileId}/values/...`）读取所有工作表并在本地生成 xlsx，后续解析结果与 Drive 导出完全一致；
       - 若 Google Cloud 项目未启用 Google Sheets API，请在控制台启用，或重新生成带 `https://www.googleapis.com/auth/drive.readonly` scope 的 `refresh_token`。
-    - 导入时自动识别两种格式，并清空另一种格式的字段；若两种凭据都手动填写完整，优先使用 OAuth 用户凭据。
-  - 固定地址固定写在程序中，无需填写：`token_uri = https://oauth2.googleapis.com/token`（服务账号 JWT 与 `authorized_user` 均使用此地址）、`https://www.googleapis.com/drive/v3/files/{fileId}/export`
-  - **iOS 文案配置**：点“导入 ReleaseNoteConfig.json...”选择 wmtools 导出的 `ReleaseNoteConfig.json`，导入其中的 `iosConfig`（`localNamesIpt` / `titlesIpt` / `descriptionsIpt` / `help`）；若文件里包含 `releaseNoteId`、`auth` 且对应输入框为空，会顺便带入
+    - 仅支持 `authorized_user` 凭据 JSON；导入 `service_account` 服务账号 JSON 会提示不支持。
+  - 固定地址固定写在程序中，无需填写：`token_uri = https://oauth2.googleapis.com/token`（`authorized_user` 使用此地址）、`https://www.googleapis.com/drive/v3/files/{fileId}/export`
+  - **iOS 文案配置**：点“导入 ReleaseNoteConfig.json...”选择 wmtools 导出的 `ReleaseNoteConfig.json`，导入其中的 `iosConfig`（`localNamesIpt` / `titlesIpt` / `descriptionsIpt` / `help`）；若文件里包含 `releaseNoteId`、`auth`（authorized_user）且对应输入框为空，会顺便带入
 - **“上传 iOS”页签**输入 App Store Connect API 设置（Issuer ID / Key ID / `.p8` 路径 / App ID / Bundle ID / AppStoreVersions ID）。
 - 下载的 GoogleSheet 默认保存到 `%APPDATA%\ReleaseNoteTool\data\releaseNote.xlsx`。
 - 旧版本已在用户目录保存过 `%APPDATA%\ReleaseNoteTool\config\ReleaseNoteConfig.json` 的，首次启动会自动把其中配置导入到 `settings.json`。
 
-> `%APPDATA%\ReleaseNoteTool\config\settings.json` 中的 Google 凭据字段（`GooglePrivateKey`、`GoogleClientId`、`GoogleClientSecret`、`GoogleRefreshToken`）使用 **Windows DPAPI（CurrentUser 范围）加密**保存，格式为 `dpapi:1:<Base64>`，只能由保存它的当前 Windows 用户在本机解密：
+> `%APPDATA%\ReleaseNoteTool\config\settings.json` 中的 Google 凭据字段（`GoogleClientId`、`GoogleClientSecret`、`GoogleRefreshToken`）使用 **Windows DPAPI（CurrentUser 范围）加密**保存，格式为 `dpapi:1:<Base64>`，只能由保存它的当前 Windows 用户在本机解密：
 > - 旧版明文 `settings.json` 首次加载时会自动迁移为加密格式；
 > - 将 `settings.json` 复制给其他 Windows 用户或其他电脑后，加密凭据无法解密，需要在“配置”页签重新填写/导入；
 > - 非凭据字段（GoogleSheet ID、iOS 文案、更新地址等）仍为明文；请勿提交到公共仓库或外传。
@@ -130,7 +129,7 @@ dotnet build -c Release
 
 ## 使用步骤
 
-1. 启动 `ReleaseNoteTool.exe`，在 **“配置”** 页签填写/导入 GoogleSheet、Google 账号凭据（服务账号 JSON 或 `authorized_user` JSON）和 iOS 文案配置（首次使用），点击“保存配置”。
+1. 启动 `ReleaseNoteTool.exe`，在 **“配置”** 页签填写/导入 GoogleSheet、Google OAuth 凭据（`authorized_user` JSON）和 iOS 文案配置（首次使用），点击“保存配置”。
 2. 填写版本号（如 `1.27`），点击 **下载 GoogleSheet 并解析**（也可“解析本地 Excel...”）。
 3. 在 **预览文本 (Android/通用)** / **iOS 本地化预览** 页签核对解析结果。iOS 本地化预览表格中 Promotional Text、Description、What's New 三列可直接双击单元格（或按 F2）编辑，修改内容会保留并在后续的 API 上传和“生成浏览器脚本”中使用（重新解析新版本时清空修改）。
 4. 上传 iOS（**上传 iOS (App Store Connect API)** 页签）：
@@ -172,7 +171,7 @@ ReleaseNoteTool.exe --cli --download-update --manifest-url https://example.com/R
 | `Models.cs` | ReleaseNoteConfig / IosConfig / App Store 设置模型 |
 | `AppPaths.cs` | 路径管理：程序目录只读，配置/设置/下载数据位于 `%APPDATA%\ReleaseNoteTool` |
 | `SettingsStorage.cs` | `settings.json` 读写；Google 凭据字段用 Windows DPAPI 加密/解密，并自动迁移旧版明文配置 |
-| `GoogleDriveClient.cs` | 服务账号 JWT 或 authorized_user refresh_token 换 token；Drive export 或 Sheets API 备用下载 |
+| `GoogleDriveClient.cs` | authorized_user refresh_token 换 token；Drive export 或 Sheets API 备用下载 |
 | `XlsxReader.cs` | 无第三方依赖的 xlsx 解析（zip + XML） |
 | `XlsxWriter.cs` | Sheets API 备用下载路径使用的轻量 xlsx 生成器（inlineStr 单元格） |
 | `ReleaseNoteParser.cs` | Release Notes / AppleStoreStrings 解析与预览生成 |

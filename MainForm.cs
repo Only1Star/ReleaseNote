@@ -30,8 +30,6 @@ public class MainForm : Form
 
     // 配置页签
     private readonly TextBox _txtSheetId = new();
-    private readonly TextBox _txtGoogleEmail = new();
-    private readonly TextBox _txtGooglePrivateKey = new();
     private readonly TextBox _txtGoogleClientId = new();
     private readonly TextBox _txtGoogleClientSecret = new();
     private readonly TextBox _txtGoogleRefreshToken = new();
@@ -289,8 +287,7 @@ public class MainForm : Form
             AutoSize = true,
             MaximumSize = new Size(1100, 0),
             ForeColor = Color.DimGray,
-            Text = "导入支持两种 JSON：服务账号 (service_account：client_email + private_key) 或 OAuth 用户凭据 (authorized_user：client_id + client_secret + refresh_token)。" +
-                   "导入其中一种会自动清空另一种字段；两种都手动填写且完整时优先使用 OAuth 用户凭据。",
+            Text = "导入支持 OAuth 用户凭据 JSON (type = authorized_user，包含 client_id + client_secret + refresh_token)。",
         });
 
         AddFullRow(new Label
@@ -299,28 +296,7 @@ public class MainForm : Form
             Font = new Font(Font, FontStyle.Bold),
             ForeColor = Color.FromArgb(0, 70, 130),
             Margin = new Padding(0, 8, 0, 2),
-            Text = "方式一：服务账号 (service_account)",
-        });
-        _txtGoogleEmail.PlaceholderText = "xxx@xxx.iam.gserviceaccount.com";
-        AddField("服务账号邮箱 (client_email)", _txtGoogleEmail);
-
-        _txtGooglePrivateKey.Multiline = true;
-        _txtGooglePrivateKey.MaxLength = 0;
-        _txtGooglePrivateKey.ScrollBars = ScrollBars.Both;
-        _txtGooglePrivateKey.WordWrap = false;
-        _txtGooglePrivateKey.Height = 150;
-        _txtGooglePrivateKey.AcceptsReturn = true;
-        _txtGooglePrivateKey.Font = new Font("Consolas", 9F);
-        _txtGooglePrivateKey.PlaceholderText = "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----";
-        AddField("服务账号私钥 (private_key)", _txtGooglePrivateKey);
-
-        AddFullRow(new Label
-        {
-            AutoSize = true,
-            Font = new Font(Font, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0, 70, 130),
-            Margin = new Padding(0, 10, 0, 2),
-            Text = "方式二：OAuth 用户凭据 (authorized_user，与方式二选一)",
+            Text = "OAuth 用户凭据 (authorized_user)",
         });
         _txtGoogleClientId.PlaceholderText = "xxxxx.apps.googleusercontent.com";
         _txtGoogleClientSecret.PlaceholderText = "GOCSPX-...";
@@ -330,8 +306,6 @@ public class MainForm : Form
         AddField("OAuth refresh_token", _txtGoogleRefreshToken);
 
         EventHandler googleCredTextChanged = (_, _) => UpdateGoogleAuthUiStatus();
-        _txtGoogleEmail.TextChanged += googleCredTextChanged;
-        _txtGooglePrivateKey.TextChanged += googleCredTextChanged;
         _txtGoogleClientId.TextChanged += googleCredTextChanged;
         _txtGoogleClientSecret.TextChanged += googleCredTextChanged;
         _txtGoogleRefreshToken.TextChanged += googleCredTextChanged;
@@ -340,7 +314,7 @@ public class MainForm : Form
         {
             AutoSize = true,
             ForeColor = Color.DimGray,
-            Text = $"固定地址（无需填写）：token_uri = {GoogleFixed.TokenUri}（服务账号 JWT 与 authorized_user refresh_token 均使用此固定地址）；Drive 导出 API = {GoogleFixed.DriveExportApiBase}/{{fileId}}/export",
+            Text = $"固定地址（无需填写）：token_uri = {GoogleFixed.TokenUri}（authorized_user refresh_token 使用此固定地址）；Drive 导出 API = {GoogleFixed.DriveExportApiBase}/{{fileId}}/export",
         }, 2);
 
         AddSection("iOS 文案配置（Promotional Text / Description / 语言映射）");
@@ -431,33 +405,19 @@ public class MainForm : Form
            && !string.IsNullOrWhiteSpace(_txtGoogleClientSecret.Text)
            && !string.IsNullOrWhiteSpace(_txtGoogleRefreshToken.Text);
 
-    private bool ServiceAccountFieldsComplete()
-        => !string.IsNullOrWhiteSpace(_txtGoogleEmail.Text)
-           && !string.IsNullOrWhiteSpace(_txtGooglePrivateKey.Text);
-
     private void UpdateGoogleAuthUiStatus()
     {
         if (_lblGoogleAuthStatus.IsDisposed) return;
         bool oauth = OAuthFieldsComplete();
-        bool service = ServiceAccountFieldsComplete();
         bool oauthAny = !string.IsNullOrWhiteSpace(_txtGoogleClientId.Text)
                         || !string.IsNullOrWhiteSpace(_txtGoogleClientSecret.Text)
                         || !string.IsNullOrWhiteSpace(_txtGoogleRefreshToken.Text);
-        bool serviceAny = !string.IsNullOrWhiteSpace(_txtGoogleEmail.Text)
-                          || !string.IsNullOrWhiteSpace(_txtGooglePrivateKey.Text);
         if (oauth)
         {
-            _lblGoogleAuthStatus.Text = service
-                ? "当前凭据：OAuth 用户凭据 (authorized_user)（优先，已忽略服务账号字段）"
-                : "当前凭据：OAuth 用户凭据 (authorized_user)";
+            _lblGoogleAuthStatus.Text = "当前凭据：OAuth 用户凭据 (authorized_user)";
             _lblGoogleAuthStatus.ForeColor = Color.Green;
         }
-        else if (service)
-        {
-            _lblGoogleAuthStatus.Text = "当前凭据：服务账号 (service_account)";
-            _lblGoogleAuthStatus.ForeColor = Color.Green;
-        }
-        else if (oauthAny || serviceAny)
+        else if (oauthAny)
         {
             _lblGoogleAuthStatus.Text = "Google 凭据未填写完整";
             _lblGoogleAuthStatus.ForeColor = Color.Firebrick;
@@ -487,42 +447,24 @@ public class MainForm : Form
             var email = GetJsonString(root, "client_email");
             var key = GetJsonString(root, "private_key");
 
-            bool looksOAuth = string.Equals(type, "authorized_user", StringComparison.OrdinalIgnoreCase)
-                              || (!string.IsNullOrWhiteSpace(refreshToken)
-                                  && string.IsNullOrWhiteSpace(key)
-                                  && string.IsNullOrWhiteSpace(email));
+            bool looksServiceAccount = string.Equals(type, "service_account", StringComparison.OrdinalIgnoreCase)
+                                       || (!string.IsNullOrWhiteSpace(key) && string.IsNullOrWhiteSpace(refreshToken));
+            if (looksServiceAccount)
+                throw new InvalidOperationException("该 JSON 是服务账号 (service_account) 凭据，当前版本仅支持 OAuth 用户凭据 (authorized_user)，请导入包含 client_id、client_secret、refresh_token 的 authorized_user JSON");
 
-            if (looksOAuth)
+            if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret) || string.IsNullOrWhiteSpace(refreshToken))
             {
-                if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret) || string.IsNullOrWhiteSpace(refreshToken))
-                    throw new InvalidOperationException("authorized_user JSON 缺少 client_id、client_secret 或 refresh_token");
-                _txtGoogleClientId.Text = clientId;
-                _txtGoogleClientSecret.Text = clientSecret;
-                _txtGoogleRefreshToken.Text = refreshToken;
-                _txtGoogleEmail.Text = "";
-                _txtGooglePrivateKey.Text = "";
-                UpdateGoogleAuthUiStatus();
-                Log($"[配置] 已从 {dlg.FileName} 导入 Google OAuth 用户凭据 (authorized_user)（token_uri 使用固定地址 {GoogleFixed.TokenUri}）");
-                _lblStatus.Text = "已导入 Google OAuth 用户凭据";
-                return;
+                if (!string.IsNullOrWhiteSpace(clientId) || !string.IsNullOrWhiteSpace(clientSecret))
+                    throw new InvalidOperationException("该 JSON 包含 client_id/client_secret 但缺少 refresh_token；请使用 authorized_user 格式（包含 client_id、client_secret、refresh_token）");
+                throw new InvalidOperationException("不是有效的 Google OAuth 用户凭据 JSON（需要 authorized_user 的 client_id + client_secret + refresh_token）");
             }
 
-            if (!string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(key))
-            {
-                _txtGoogleEmail.Text = email;
-                _txtGooglePrivateKey.Text = key;
-                _txtGoogleClientId.Text = "";
-                _txtGoogleClientSecret.Text = "";
-                _txtGoogleRefreshToken.Text = "";
-                UpdateGoogleAuthUiStatus();
-                Log($"[配置] 已从 {dlg.FileName} 导入 Google 服务账号: {email}（token_uri 使用固定地址 {GoogleFixed.TokenUri}）");
-                _lblStatus.Text = "已导入 Google 服务账号";
-                return;
-            }
-
-            if (!string.IsNullOrWhiteSpace(clientId) || !string.IsNullOrWhiteSpace(clientSecret))
-                throw new InvalidOperationException("该 JSON 包含 client_id/client_secret 但缺少 refresh_token；请使用 authorized_user 格式（包含 client_id、client_secret、refresh_token）");
-            throw new InvalidOperationException("不是有效的 Google 凭据 JSON（支持 service_account 的 client_email + private_key，或 authorized_user 的 client_id + client_secret + refresh_token）");
+            _txtGoogleClientId.Text = clientId;
+            _txtGoogleClientSecret.Text = clientSecret;
+            _txtGoogleRefreshToken.Text = refreshToken;
+            UpdateGoogleAuthUiStatus();
+            Log($"[配置] 已从 {dlg.FileName} 导入 Google OAuth 用户凭据 (authorized_user)（token_uri 使用固定地址 {GoogleFixed.TokenUri}）");
+            _lblStatus.Text = "已导入 Google OAuth 用户凭据";
         }
         catch (Exception ex)
         {
@@ -580,31 +522,24 @@ public class MainForm : Form
             }
             _iosConfig = parsed;
 
-            // 兼容旧版 ReleaseNoteConfig.json：Google 字段为空时顺便带入
+            // 兼容旧版 ReleaseNoteConfig.json：Google 字段为空时顺便带入（仅支持 authorized_user 凭据）
             if (string.IsNullOrWhiteSpace(_txtSheetId.Text) && root.TryGetProperty("releaseNoteId", out var rid) && rid.ValueKind == JsonValueKind.String)
                 _txtSheetId.Text = rid.GetString() ?? "";
             if (root.TryGetProperty("auth", out var auth) && auth.ValueKind == JsonValueKind.Object)
             {
                 var authType = GetJsonString(auth, "type");
                 var refreshToken = GetJsonString(auth, "refresh_token");
-                var key = GetJsonString(auth, "private_key");
+                var cid = GetJsonString(auth, "client_id");
+                var csec = GetJsonString(auth, "client_secret");
                 bool authIsOAuth = string.Equals(authType, "authorized_user", StringComparison.OrdinalIgnoreCase)
-                                   || (!string.IsNullOrWhiteSpace(refreshToken) && string.IsNullOrWhiteSpace(key));
+                                   || (!string.IsNullOrWhiteSpace(refreshToken)
+                                       && !string.IsNullOrWhiteSpace(cid)
+                                       && !string.IsNullOrWhiteSpace(csec));
                 if (authIsOAuth)
                 {
-                    var cid = GetJsonString(auth, "client_id");
-                    var csec = GetJsonString(auth, "client_secret");
                     if (string.IsNullOrWhiteSpace(_txtGoogleClientId.Text) && cid.Length > 0) _txtGoogleClientId.Text = cid;
                     if (string.IsNullOrWhiteSpace(_txtGoogleClientSecret.Text) && csec.Length > 0) _txtGoogleClientSecret.Text = csec;
                     if (string.IsNullOrWhiteSpace(_txtGoogleRefreshToken.Text) && refreshToken.Length > 0) _txtGoogleRefreshToken.Text = refreshToken;
-                }
-                else
-                {
-                    var ce = GetJsonString(auth, "client_email");
-                    if (string.IsNullOrWhiteSpace(_txtGoogleEmail.Text) && ce.Length > 0)
-                        _txtGoogleEmail.Text = ce;
-                    if (string.IsNullOrWhiteSpace(_txtGooglePrivateKey.Text) && key.Length > 0)
-                        _txtGooglePrivateKey.Text = key;
                 }
             }
             return true;
@@ -640,26 +575,19 @@ public class MainForm : Form
     {
         error = null;
         var sheetId = SheetIdHelper.Extract(_txtSheetId.Text);
-        var email = _txtGoogleEmail.Text.Trim();
-        var key = _txtGooglePrivateKey.Text.Trim();
         var clientId = _txtGoogleClientId.Text.Trim();
         var clientSecret = _txtGoogleClientSecret.Text.Trim();
         var refreshToken = _txtGoogleRefreshToken.Text.Trim();
         bool useOAuth = clientId.Length > 0 && clientSecret.Length > 0 && refreshToken.Length > 0;
-        bool useServiceAccount = !useOAuth && email.Length > 0 && key.Length > 0;
         bool anyOAuth = clientId.Length > 0 || clientSecret.Length > 0 || refreshToken.Length > 0;
-        bool anyServiceAccount = email.Length > 0 || key.Length > 0;
         if (requireGoogle)
         {
             if (sheetId.Length == 0) { error = "请在“配置”页签填写 GoogleSheet ID 或链接"; return null; }
-            if (!useOAuth && !useServiceAccount)
+            if (!useOAuth)
             {
-                if (anyOAuth && !anyServiceAccount)
-                    error = "Google OAuth 用户凭据不完整，请填写 client_id、client_secret、refresh_token（或点击“从 Google 凭据 JSON 导入...”）";
-                else if (anyServiceAccount && !anyOAuth)
-                    error = "Google 服务账号凭据不完整，请填写 client_email、private_key（或点击“从 Google 凭据 JSON 导入...”）";
-                else
-                    error = "请在“配置”页签填写 Google 服务账号 (client_email / private_key) 或 OAuth 用户凭据 (client_id / client_secret / refresh_token)，或点击“从 Google 凭据 JSON 导入...”";
+                error = anyOAuth
+                    ? "Google OAuth 用户凭据不完整，请填写 client_id、client_secret、refresh_token（或点击“从 Google 凭据 JSON 导入...”）"
+                    : "请在“配置”页签填写 Google OAuth 用户凭据 (client_id / client_secret / refresh_token)，或点击“从 Google 凭据 JSON 导入...”";
                 return null;
             }
         }
@@ -668,28 +596,14 @@ public class MainForm : Form
             error = "请先在“配置”页签导入 iOS 文案配置（ReleaseNoteConfig.json）";
             return null;
         }
-        GoogleServiceAccount auth;
-        if (useOAuth)
+        var auth = new GoogleOAuthCredential
         {
-            auth = new GoogleServiceAccount
-            {
-                Type = "authorized_user",
-                ClientId = clientId,
-                ClientSecret = clientSecret,
-                RefreshToken = refreshToken,
-                TokenUri = GoogleFixed.TokenUri,
-            };
-        }
-        else
-        {
-            auth = new GoogleServiceAccount
-            {
-                Type = "service_account",
-                ClientEmail = email,
-                PrivateKey = key,
-                TokenUri = GoogleFixed.TokenUri,
-            };
-        }
+            Type = "authorized_user",
+            ClientId = clientId,
+            ClientSecret = clientSecret,
+            RefreshToken = refreshToken,
+            TokenUri = GoogleFixed.TokenUri,
+        };
         return new ReleaseNoteConfig
         {
             ReleaseNoteId = sheetId,
@@ -1030,8 +944,6 @@ public class MainForm : Form
             {
                 var s = SettingsStorage.Load(_settingsPath);
                 _txtSheetId.Text = s.ReleaseNoteId;
-                _txtGoogleEmail.Text = s.GoogleClientEmail;
-                _txtGooglePrivateKey.Text = s.GooglePrivateKey;
                 _txtGoogleClientId.Text = s.GoogleClientId ?? "";
                 _txtGoogleClientSecret.Text = s.GoogleClientSecret ?? "";
                 _txtGoogleRefreshToken.Text = s.GoogleRefreshToken ?? "";
@@ -1059,7 +971,7 @@ public class MainForm : Form
         }
 
         // 旧版本在用户目录遗留的 ReleaseNoteConfig.json：自动导入缺失的配置
-        var hasGoogleCredential = OAuthFieldsComplete() || ServiceAccountFieldsComplete();
+        var hasGoogleCredential = OAuthFieldsComplete();
         var needLegacyImport = string.IsNullOrWhiteSpace(_txtSheetId.Text)
                                || !hasGoogleCredential
                                || IsIosConfigEmpty(_iosConfig);
@@ -1095,8 +1007,6 @@ public class MainForm : Form
             var s = new AscSettings
             {
                 ReleaseNoteId = _txtSheetId.Text.Trim(),
-                GoogleClientEmail = _txtGoogleEmail.Text.Trim(),
-                GooglePrivateKey = _txtGooglePrivateKey.Text.Trim(),
                 GoogleClientId = _txtGoogleClientId.Text.Trim(),
                 GoogleClientSecret = _txtGoogleClientSecret.Text.Trim(),
                 GoogleRefreshToken = _txtGoogleRefreshToken.Text.Trim(),

@@ -1,12 +1,11 @@
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
 namespace ReleaseNoteTool;
 
 /// <summary>
-/// 使用 Google 服务账号或 OAuth 用户凭据（authorized_user）下载 GoogleSheet：
+/// 使用 Google OAuth 用户凭据（authorized_user）下载 GoogleSheet：
 /// - 凭据包含 Drive scope 时优先调用 Drive export 导出 xlsx；
 /// - 凭据只有 spreadsheets.readonly / spreadsheets scope（或 Drive 返回 scope 不足）时，
 ///   改用 Google Sheets API 读取工作表数据并在本地生成 xlsx。
@@ -27,28 +26,18 @@ public static class GoogleDriveClient
     }
 
     public static async Task DownloadXlsxAsync(
-        GoogleServiceAccount auth,
+        GoogleOAuthCredential auth,
         string fileId,
         string outputPath,
         Action<string>? log = null,
         CancellationToken ct = default)
     {
-        if (auth.IsAuthorizedUser)
-        {
-            if (!auth.HasAuthorizedUserCredentials)
-                throw new InvalidOperationException("Google authorized_user 凭据配置不完整（缺少 client_id、client_secret 或 refresh_token）");
-        }
-        else if (!auth.HasServiceAccountCredentials)
-        {
-            throw new InvalidOperationException("Google 服务账号配置不完整（缺少 client_email 或 private_key）");
-        }
+        if (!auth.HasAuthorizedUserCredentials)
+            throw new InvalidOperationException("Google authorized_user 凭据配置不完整（缺少 client_id、client_secret 或 refresh_token）");
         if (string.IsNullOrWhiteSpace(fileId))
             throw new InvalidOperationException("releaseNoteId 为空");
 
-        if (auth.IsAuthorizedUser)
-            log?.Invoke("正在使用 OAuth 用户凭据 (authorized_user) 获取 Google 访问令牌...");
-        else
-            log?.Invoke($"正在获取 Google 访问令牌 ({auth.ClientEmail})...");
+        log?.Invoke("正在使用 OAuth 用户凭据 (authorized_user) 获取 Google 访问令牌...");
         var tokenUri = GoogleFixed.TokenUri;
         var token = await GetAccessTokenAsync(auth, tokenUri, ct);
 
@@ -64,7 +53,7 @@ public static class GoogleDriveClient
                 $"已授权 scope: {(token.ScopeKnown ? token.ScopeText : "(未知)")}\n" +
                 $"需要以下任意一种：{GoogleFixed.DriveScope}、{GoogleFixed.DriveReadonlyScope}、{GoogleFixed.DriveFileScope}、" +
                 $"{GoogleFixed.SheetsReadonlyScope}、{GoogleFixed.SheetsScope}。\n" +
-                "authorized_user 凭据请重新生成带相应 scope 的 refresh_token；服务账号请在 Google Cloud 启用 Drive/Sheets API。");
+                "authorized_user 凭据请重新生成带相应 scope 的 refresh_token。");
         }
 
         if (driveAllowed)
@@ -245,61 +234,25 @@ public static class GoogleDriveClient
         return $"{prefix}: HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}{hint}\n{Truncate(body, 1000)}";
     }
 
-    private static async Task<GoogleToken> GetAccessTokenAsync(GoogleServiceAccount auth, string tokenUri, CancellationToken ct)
+    private static async Task<GoogleToken> GetAccessTokenAsync(GoogleOAuthCredential auth, string tokenUri, CancellationToken ct)
     {
         string body;
-        if (auth.IsAuthorizedUser)
+        // authorized_user 格式：用 refresh_token + client_id/client_secret 换取 access_token
+        using var content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            // authorized_user 格式：用 refresh_token + client_id/client_secret 换取 access_token
-            using var content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["client_id"] = auth.ClientId ?? "",
-                ["client_secret"] = auth.ClientSecret ?? "",
-                ["refresh_token"] = auth.RefreshToken ?? "",
-                ["grant_type"] = "refresh_token",
-            });
-            using var resp = await Http.PostAsync(tokenUri, content, ct);
-            body = await resp.Content.ReadAsStringAsync(ct);
-            if (!resp.IsSuccessStatusCode)
-            {
-                var hint = body.IndexOf("invalid_grant", StringComparison.OrdinalIgnoreCase) >= 0
-                    ? "\n提示：refresh_token 可能已过期、被撤销或无效，请重新生成 authorized_user JSON 后导入。"
-                    : "";
-                throw new InvalidOperationException($"获取 Google 访问令牌失败 (authorized_user): HTTP {(int)resp.StatusCode}\n{Truncate(body, 1000)}{hint}");
-            }
-        }
-        else
+            ["client_id"] = auth.ClientId,
+            ["client_secret"] = auth.ClientSecret,
+            ["refresh_token"] = auth.RefreshToken,
+            ["grant_type"] = "refresh_token",
+        });
+        using var resp = await Http.PostAsync(tokenUri, content, ct);
+        body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
         {
-            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var header = JsonSerializer.Serialize(new Dictionary<string, object>
-            {
-                ["alg"] = "RS256",
-                ["typ"] = "JWT",
-            });
-            var payload = JsonSerializer.Serialize(new Dictionary<string, object>
-            {
-                ["iss"] = auth.ClientEmail,
-                ["scope"] = GoogleFixed.DriveScope,
-                ["aud"] = tokenUri,
-                ["iat"] = now,
-                ["exp"] = now + 3600,
-            });
-            var signingInput = Base64UrlEncode(Encoding.UTF8.GetBytes(header)) + "." + Base64UrlEncode(Encoding.UTF8.GetBytes(payload));
-
-            using var rsa = RSA.Create();
-            rsa.ImportFromPem(auth.PrivateKey);
-            var signature = rsa.SignData(Encoding.UTF8.GetBytes(signingInput), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-            var assertion = signingInput + "." + Base64UrlEncode(signature);
-
-            using var content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                ["assertion"] = assertion,
-            });
-            using var resp = await Http.PostAsync(tokenUri, content, ct);
-            body = await resp.Content.ReadAsStringAsync(ct);
-            if (!resp.IsSuccessStatusCode)
-                throw new InvalidOperationException($"获取 Google 访问令牌失败: HTTP {(int)resp.StatusCode}\n{Truncate(body, 1000)}");
+            var hint = body.IndexOf("invalid_grant", StringComparison.OrdinalIgnoreCase) >= 0
+                ? "\n提示：refresh_token 可能已过期、被撤销或无效，请重新生成 authorized_user JSON 后导入。"
+                : "";
+            throw new InvalidOperationException($"获取 Google 访问令牌失败 (authorized_user): HTTP {(int)resp.StatusCode}\n{Truncate(body, 1000)}{hint}");
         }
 
         using var doc = JsonDocument.Parse(body);
