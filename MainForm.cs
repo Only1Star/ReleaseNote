@@ -284,7 +284,7 @@ public class MainForm : Form
         _btnAddSheetProfile.Text = "新增配置...";
         _btnAddSheetProfile.AutoSize = true;
         _btnAddSheetProfile.Click += BtnAddSheetProfile_Click;
-        _btnEditSheetProfile.Text = "修改 ID...";
+        _btnEditSheetProfile.Text = "编辑配置...";
         _btnEditSheetProfile.AutoSize = true;
         _btnEditSheetProfile.Click += BtnEditSheetProfile_Click;
         _btnDeleteSheetProfile.Text = "删除配置";
@@ -472,11 +472,23 @@ public class MainForm : Form
     {
         public SheetProfile Profile { get; }
         public SheetProfileItem(SheetProfile profile) => Profile = profile;
-        public override string ToString() => ProfileDisplayName(Profile.ReleaseNoteId);
+        public override string ToString() => ProfileDisplayName(Profile.ReleaseNoteId, Profile.Alias);
     }
 
-    private static string ProfileDisplayName(string? sheetId)
-        => string.IsNullOrWhiteSpace(sheetId) ? "(未设置 GoogleSheet ID)" : sheetId.Trim();
+    private static string ProfileDisplayName(string? sheetId, string? alias = null)
+    {
+        var id = (sheetId ?? "").Trim();
+        var name = (alias ?? "").Trim();
+        if (name.Length > 0 && id.Length > 0) return $"{name} ({id})";
+        if (name.Length > 0) return name;
+        return id.Length > 0 ? id : "(未设置 GoogleSheet ID)";
+    }
+
+    private string ActiveProfileDisplayName()
+    {
+        var profile = ActiveProfile();
+        return profile == null ? "(未选择配置)" : ProfileDisplayName(profile.ReleaseNoteId, profile.Alias);
+    }
 
     private SheetProfile? ActiveProfile()
     {
@@ -544,6 +556,7 @@ public class MainForm : Form
         if (ReferenceEquals(item.Profile, _activeProfile)) return;
 
         CommitGridEdits();
+        CollectGridValuesToConfig();
         SyncActiveProfile();
         _activeProfile = item.Profile;
         _activeSheetId = item.Profile.ReleaseNoteId;
@@ -551,14 +564,12 @@ public class MainForm : Form
         RefreshPlanPromoDescFromConfig();
         UpdateIosConfigUiStatus();
         SaveSettingsFromUi();
-        Log($"[配置] 已切换 GoogleSheet 配置: {ProfileDisplayName(_activeSheetId)}");
+        Log($"[配置] 已切换 GoogleSheet 配置: {ActiveProfileDisplayName()}");
     }
 
     private void BtnAddSheetProfile_Click(object? sender, EventArgs e)
     {
-        var input = PromptInput(this, "新增 GoogleSheet 配置",
-            "输入 GoogleSheet ID，或粘贴 https://docs.google.com/spreadsheets/d/.../edit 链接：", "");
-        if (input == null) return;
+        if (!PromptSheetProfile(this, "新增 GoogleSheet 配置", "", "", out var input, out var alias)) return;
         var id = SheetIdHelper.Extract(input);
         if (id.Length == 0) { Warn("GoogleSheet ID 不能为空"); return; }
         if (_profiles.Any(p => string.Equals(SheetIdHelper.Extract(p.ReleaseNoteId), id, StringComparison.OrdinalIgnoreCase)))
@@ -568,8 +579,9 @@ public class MainForm : Form
         }
 
         CommitGridEdits();
+        CollectGridValuesToConfig();
         SyncActiveProfile();
-        var profile = new SheetProfile { ReleaseNoteId = id, IosConfig = new IosConfig() };
+        var profile = new SheetProfile { ReleaseNoteId = id, Alias = alias, IosConfig = new IosConfig() };
         _profiles.Add(profile);
         _activeProfile = profile;
         _activeSheetId = id;
@@ -577,7 +589,7 @@ public class MainForm : Form
         RebuildSheetProfileCombo();
         RefreshPlanPromoDescFromConfig();
         SaveSettingsFromUi();
-        Log($"[配置] 已新增 GoogleSheet 配置: {id}");
+        Log($"[配置] 已新增 GoogleSheet 配置: {ProfileDisplayName(id, alias)}");
         _lblStatus.Text = "已新增 GoogleSheet 配置";
     }
 
@@ -585,9 +597,8 @@ public class MainForm : Form
     {
         var profile = ActiveProfile();
         if (profile == null) { Warn("当前没有可修改的配置，请先点击“新增配置...”"); return; }
-        var input = PromptInput(this, "修改 GoogleSheet ID",
-            "输入新的 GoogleSheet ID，或粘贴 GoogleSheet 链接：", profile.ReleaseNoteId);
-        if (input == null) return;
+        if (!PromptSheetProfile(this, "编辑 GoogleSheet 配置", profile.ReleaseNoteId, profile.Alias,
+                out var input, out var alias)) return;
         var id = SheetIdHelper.Extract(input);
         if (id.Length == 0) { Warn("GoogleSheet ID 不能为空"); return; }
         if (_profiles.Any(p => !ReferenceEquals(p, profile) &&
@@ -598,13 +609,15 @@ public class MainForm : Form
         }
 
         CommitGridEdits();
+        CollectGridValuesToConfig();
         SyncActiveProfile();
-        var oldId = profile.ReleaseNoteId;
+        var oldName = ProfileDisplayName(profile.ReleaseNoteId, profile.Alias);
         profile.ReleaseNoteId = id;
+        profile.Alias = alias;
         _activeSheetId = id;
         RebuildSheetProfileCombo();
         SaveSettingsFromUi();
-        Log($"[配置] 已修改 GoogleSheet 配置 ID: {ProfileDisplayName(oldId)} -> {id}");
+        Log($"[配置] 已修改 GoogleSheet 配置: {oldName} -> {ProfileDisplayName(id, alias)}");
         _lblStatus.Text = "已修改 GoogleSheet 配置";
     }
 
@@ -612,12 +625,13 @@ public class MainForm : Form
     {
         var profile = ActiveProfile();
         if (profile == null) { Warn("当前没有可删除的配置"); return; }
-        var name = ProfileDisplayName(profile.ReleaseNoteId);
+        var name = ProfileDisplayName(profile.ReleaseNoteId, profile.Alias);
         if (MessageBox.Show(this, $"确定删除 GoogleSheet 配置“{name}”及其保存的 Promotional Text / Description 吗？",
                 "删除配置", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
 
         CommitGridEdits();
+        CollectGridValuesToConfig();
         _profiles.Remove(profile);
         _activeProfile = _profiles.FirstOrDefault();
         _activeSheetId = _activeProfile?.ReleaseNoteId ?? "";
@@ -628,23 +642,34 @@ public class MainForm : Form
         _lblStatus.Text = "已删除 GoogleSheet 配置";
     }
 
-    private static string? PromptInput(IWin32Window owner, string title, string prompt, string initial)
+    private static bool PromptSheetProfile(IWin32Window owner, string title, string initialId, string initialAlias,
+        out string sheetId, out string alias)
     {
+        sheetId = "";
+        alias = "";
         using var dlg = new Form
         {
             Text = title,
-            ClientSize = new Size(560, 130),
+            ClientSize = new Size(560, 176),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false,
             MaximizeBox = false,
             ShowInTaskbar = false,
         };
-        var lbl = new Label { Text = prompt, AutoSize = true, Location = new Point(12, 12) };
-        var txt = new TextBox
+        var lblId = new Label { Text = "GoogleSheet ID 或链接（可粘贴 https://docs.google.com/spreadsheets/d/.../edit）：", AutoSize = true, Location = new Point(12, 12) };
+        var txtId = new TextBox
         {
-            Text = initial,
-            Location = new Point(12, 40),
+            Text = initialId,
+            Location = new Point(12, 38),
+            Width = 536,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        var lblAlias = new Label { Text = "别名（可选，用于下拉框中区分配置）：", AutoSize = true, Location = new Point(12, 72) };
+        var txtAlias = new TextBox
+        {
+            Text = initialAlias,
+            Location = new Point(12, 98),
             Width = 536,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
@@ -653,7 +678,7 @@ public class MainForm : Form
             Text = "确定",
             DialogResult = DialogResult.OK,
             Width = 80,
-            Location = new Point(386, 88),
+            Location = new Point(386, 136),
             Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
         };
         var cancel = new Button
@@ -661,18 +686,29 @@ public class MainForm : Form
             Text = "取消",
             DialogResult = DialogResult.Cancel,
             Width = 80,
-            Location = new Point(468, 88),
+            Location = new Point(468, 136),
             Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
         };
-        dlg.Controls.AddRange(new Control[] { lbl, txt, ok, cancel });
+        dlg.Controls.AddRange(new Control[] { lblId, txtId, lblAlias, txtAlias, ok, cancel });
         dlg.AcceptButton = ok;
         dlg.CancelButton = cancel;
-        txt.SelectAll();
-        return dlg.ShowDialog(owner) == DialogResult.OK ? txt.Text.Trim() : null;
+        dlg.Shown += (_, _) => { txtId.SelectAll(); txtId.Focus(); };
+        if (dlg.ShowDialog(owner) != DialogResult.OK) return false;
+        sheetId = txtId.Text.Trim();
+        alias = txtAlias.Text.Trim();
+        return true;
     }
 
+    private static int CountNonEmpty(Dictionary<string, string> dict)
+        => dict.Values.Count(v => !string.IsNullOrWhiteSpace(v));
+
     private static bool IsIosConfigEmpty(IosConfig cfg)
-        => cfg.LocalNamesIpt.Count == 0 && cfg.TitlesIpt.Count == 0 && cfg.DescriptionsIpt.Count == 0;
+        => CountNonEmpty(cfg.LocalNamesIpt) == 0
+           && CountNonEmpty(cfg.TitlesIpt) == 0
+           && CountNonEmpty(cfg.DescriptionsIpt) == 0;
+
+    private static bool HasPromotionalOrDescription(IosConfig cfg)
+        => CountNonEmpty(cfg.TitlesIpt) > 0 || CountNonEmpty(cfg.DescriptionsIpt) > 0;
 
     private void UpdateIosConfigUiStatus()
     {
@@ -681,14 +717,14 @@ public class MainForm : Form
             _lblIosConfigStatus.Text = "尚未创建 GoogleSheet 配置，请点击“新增配置...”";
             _lblIosConfigStatus.ForeColor = Color.Firebrick;
         }
-        else if (IsIosConfigEmpty(_iosConfig))
+        else if (!HasPromotionalOrDescription(_iosConfig))
         {
-            _lblIosConfigStatus.Text = $"当前配置 {ProfileDisplayName(_activeSheetId)} 尚无 Promotional Text / Description，可在“iOS 本地化预览”页签编辑并保存";
+            _lblIosConfigStatus.Text = $"当前配置 {ActiveProfileDisplayName()} 尚无 Promotional Text / Description，可在“iOS 本地化预览”页签编辑并保存";
             _lblIosConfigStatus.ForeColor = Color.Firebrick;
         }
         else
         {
-            _lblIosConfigStatus.Text = $"当前配置 {ProfileDisplayName(_activeSheetId)}：语言映射 {_iosConfig.LocalNamesIpt.Count}，Promotional 标题 {_iosConfig.TitlesIpt.Count}，Description {_iosConfig.DescriptionsIpt.Count}（在“iOS 本地化预览”编辑并自动保存）";
+            _lblIosConfigStatus.Text = $"当前配置 {ActiveProfileDisplayName()}：语言映射 {CountNonEmpty(_iosConfig.LocalNamesIpt)}，Promotional 标题 {CountNonEmpty(_iosConfig.TitlesIpt)}，Description {CountNonEmpty(_iosConfig.DescriptionsIpt)}（在“iOS 本地化预览”编辑并自动保存）";
             _lblIosConfigStatus.ForeColor = Color.Green;
         }
         var help = (_iosConfig.Help ?? "").Trim();
@@ -725,7 +761,7 @@ public class MainForm : Form
                 return null;
             }
         }
-        if (requireIosConfig && IsIosConfigEmpty(_iosConfig))
+        if (requireIosConfig && !HasPromotionalOrDescription(_iosConfig))
         {
             error = "请先在“iOS 本地化预览”页签编辑当前 GoogleSheet 配置的 Promotional Text / Description（修改后自动保存到本地）";
             return null;
@@ -797,6 +833,7 @@ public class MainForm : Form
         _btnSaveIosConfig.Click += (_, _) =>
         {
             CommitGridEdits();
+            CollectGridValuesToConfig();
             if (_settingsLoadFailed)
             {
                 Warn("settings.json 读取/解密失败，请先在“配置”页签重新填写凭据并保存配置");
@@ -810,9 +847,11 @@ public class MainForm : Form
             SyncActiveProfile();
             SaveSettingsFromUi();
             UpdateIosConfigUiStatus();
-            Log($"[编辑] 已保存当前 GoogleSheet 配置 {ProfileDisplayName(_activeSheetId)} 的 Promotional Text / Description 到 {_settingsPath}");
+            var promoCount = CountNonEmpty(_iosConfig.TitlesIpt);
+            var descCount = CountNonEmpty(_iosConfig.DescriptionsIpt);
+            Log($"[编辑] 已保存当前 GoogleSheet 配置 {ActiveProfileDisplayName()} 的 Promotional Text / Description 到 {_settingsPath}（Promotional {promoCount}，Description {descCount}）");
             _lblStatus.Text = "文案配置已保存";
-            MessageBox.Show(this, "当前 GoogleSheet 配置的 Promotional Text / Description 已保存。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, $"当前 GoogleSheet 配置的 Promotional Text / Description 已保存。\r\nPromotional 非空 {promoCount}，Description 非空 {descCount}", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
         };
         topBar.Controls.Add(_btnSaveIosConfig, 0, 0);
         var hint = new Label
@@ -857,7 +896,7 @@ public class MainForm : Form
                 row.PromotionalText = value;
                 if (!string.IsNullOrWhiteSpace(row.Language))
                 {
-                    _iosConfig.TitlesIpt[row.Language] = value;
+                    SetConfigText(_iosConfig.TitlesIpt, row.Language, value);
                     persist = true;
                 }
                 break;
@@ -865,7 +904,7 @@ public class MainForm : Form
                 row.Description = value;
                 if (!string.IsNullOrWhiteSpace(row.Language))
                 {
-                    _iosConfig.DescriptionsIpt[row.Language] = value;
+                    SetConfigText(_iosConfig.DescriptionsIpt, row.Language, value);
                     persist = true;
                 }
                 break;
@@ -902,6 +941,61 @@ public class MainForm : Form
 
     private static string NormalizeLf(string? text)
         => (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+
+    private static void SetConfigText(Dictionary<string, string> dict, string language, string value)
+    {
+        if (string.IsNullOrWhiteSpace(language)) return;
+        if (string.IsNullOrWhiteSpace(value)) dict.Remove(language);
+        else dict[language] = value;
+    }
+
+    /// <summary>
+    /// 把预览表格中当前显示的 Promotional Text / Description 同步进当前配置，
+    /// 避免个别情况下单元格编辑未触发 CellEndEdit 时保存不到本地。
+    /// 返回是否修改了配置。
+    /// </summary>
+    private bool CollectGridValuesToConfig()
+    {
+        if (_dgvLocales.Rows.Count == 0) return false;
+        bool configChanged = false;
+        foreach (DataGridViewRow gridRow in _dgvLocales.Rows)
+        {
+            if (gridRow.Tag is not PlanRow row || gridRow.Cells.Count <= 5) continue;
+            var promo = NormalizeLf(gridRow.Cells[3].Value?.ToString() ?? "");
+            var desc = NormalizeLf(gridRow.Cells[4].Value?.ToString() ?? "");
+            var whatsNew = NormalizeLf(gridRow.Cells[5].Value?.ToString() ?? "");
+            if (string.Equals(row.PromotionalText, promo, StringComparison.Ordinal) &&
+                string.Equals(row.Description, desc, StringComparison.Ordinal) &&
+                string.Equals(row.WhatsNew, whatsNew, StringComparison.Ordinal))
+                continue;
+
+            var promoChanged = !string.Equals(row.PromotionalText, promo, StringComparison.Ordinal);
+            var descChanged = !string.Equals(row.Description, desc, StringComparison.Ordinal);
+            row.PromotionalText = promo;
+            row.Description = desc;
+            row.WhatsNew = whatsNew;
+            if (!string.IsNullOrWhiteSpace(row.Language))
+            {
+                if (promoChanged)
+                {
+                    SetConfigText(_iosConfig.TitlesIpt, row.Language, promo);
+                    configChanged = true;
+                }
+                if (descChanged)
+                {
+                    SetConfigText(_iosConfig.DescriptionsIpt, row.Language, desc);
+                    configChanged = true;
+                }
+            }
+            _edits[row.Locale] = new LocaleTexts
+            {
+                PromotionalText = row.PromotionalText,
+                Description = row.Description,
+                WhatsNew = row.WhatsNew,
+            };
+        }
+        return configChanged;
+    }
 
     /// <summary>切换 GoogleSheet 配置后，用当前配置的 Promotional Text / Description 刷新预览表，保留 What's New 编辑。</summary>
     private void RefreshPlanPromoDescFromConfig()
@@ -1212,6 +1306,7 @@ public class MainForm : Form
     {
         try
         {
+            CollectGridValuesToConfig();
             SyncActiveProfile();
             var s = new AscSettings
             {

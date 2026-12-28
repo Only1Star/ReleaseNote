@@ -156,6 +156,10 @@ public class SheetProfile
     [JsonPropertyName("releaseNoteId")]
     public string ReleaseNoteId { get; set; } = "";
 
+    /// <summary>用户自定义别名，便于在下拉框中区分多套配置。</summary>
+    [JsonPropertyName("alias")]
+    public string Alias { get; set; } = "";
+
     [JsonPropertyName("iosConfig")]
     public IosConfig IosConfig { get; set; } = new();
 }

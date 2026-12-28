@@ -65,7 +65,7 @@ dotnet build -c Release
 程序目录不再需要也不需要携带 `config` 文件夹，**程序本身不内置任何账号或 Sheet 配置**；除固定的 Google App Store API 地址外，所有账号/Sheet/文案/API Key 设置都在程序界面的 **“配置”** 页签和 **“上传 iOS”** 页签输入，并自动保存到当前用户目录 `%APPDATA%\ReleaseNoteTool\config\settings.json`，因此整个程序目录可放在 `C:\Program Files\` 等只读位置运行。
 
 - **“配置”页签**可输入/导入：
-  - **GoogleSheet 配置（下拉选择）**：本地保存多套配置，按 GoogleSheet ID 区分；下拉框用于选择当前使用的配置，支持“新增配置... / 修改 ID... / 删除配置”。新增/修改 ID 时可填纯 ID 或粘贴 `https://docs.google.com/spreadsheets/d/.../edit` 链接（自动提取 ID）。
+  - **GoogleSheet 配置（下拉选择）**：本地保存多套配置，按 GoogleSheet ID 区分，每套配置可设置别名（下拉框显示为“别名 (GoogleSheet ID)”）；下拉框用于选择当前使用的配置，支持“新增配置... / 编辑配置... / 删除配置”。新增/编辑时可设置 GoogleSheet ID（或粘贴 `https://docs.google.com/spreadsheets/d/.../edit` 链接自动提取 ID）和别名。
   - **Google 账号凭据（仅支持 OAuth 用户凭据 `authorized_user`）**：
     - **OAuth 用户凭据 JSON (`authorized_user`)**：`client_id` + `client_secret` + `refresh_token`，可在“OAuth 用户凭据 (authorized_user)”中直接填写，或点 **“从 Google 凭据 JSON 导入...”** 选择如下格式文件：
 
@@ -123,7 +123,7 @@ dotnet build -c Release
 
 ## 使用步骤
 
-1. 启动 `ReleaseNoteTool.exe`，在 **“配置”** 页签新增/选择 GoogleSheet 配置（下拉框按 GoogleSheet ID 区分，可新增/修改 ID/删除）并填写/导入 Google OAuth 凭据（`authorized_user` JSON），点击“保存配置”。Promotional Text / Description 在“iOS 本地化预览”页签编辑并保存到当前配置。
+1. 启动 `ReleaseNoteTool.exe`，在 **“配置”** 页签新增/选择 GoogleSheet 配置（下拉框按 GoogleSheet ID 区分，每个配置可设置别名，可新增/编辑/删除）并填写/导入 Google OAuth 凭据（`authorized_user` JSON），点击“保存配置”。Promotional Text / Description 在“iOS 本地化预览”页签编辑并保存到当前配置。
 2. 填写版本号（如 `1.27`），点击 **下载 GoogleSheet 并解析**（也可“解析本地 Excel...”）。
 3. 在 **预览文本 (Android/通用)** / **iOS 本地化预览** 页签核对解析结果。iOS 本地化预览表格中 Promotional Text、Description、What's New 三列可直接双击单元格（或按 F2）编辑，修改内容会保留并在后续的 API 上传和“生成浏览器脚本”中使用。其中当前选中的 GoogleSheet 配置的 **Promotional Text 和 Description 修改后会自动写回 `settings.json` 中该配置的 `titlesIpt` / `descriptionsIpt` 并保存到本地**，也可点击“保存文案配置”手动保存，重新解析或重启程序后仍保留；切换“配置”页签的 GoogleSheet 下拉选择即可使用对应配置的文案。What's New 来自 GoogleSheet 版本内容，重新解析新版本时清空修改。
 4. 上传 iOS（**上传 iOS (App Store Connect API)** 页签）：
