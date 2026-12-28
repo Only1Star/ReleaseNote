@@ -16,7 +16,7 @@ public static class ScriptGenerator
     }
 
     public static Result Generate(string appStoreVersionsDataJson, string version, ParsedReleaseNotes notes, IosConfig iosConfig,
-        IReadOnlyDictionary<string, LocaleTexts>? editsByLocale = null)
+        IReadOnlyDictionary<string, LocaleTexts>? editsByLocale = null, bool updatePromoAndDesc = true)
     {
         var result = new Result();
         JsonDocument doc;
@@ -87,12 +87,15 @@ public static class ScriptGenerator
                     whatsNewText = edited.WhatsNew;
                 }
 
+                var attributes = updatePromoAndDesc
+                    ? $"promotionalText:{JsString(promo)},description:{JsString(desc)},whatsNew:{JsString(whatsNewText)}"
+                    : $"whatsNew:{JsString(whatsNewText)}";
                 var code =
                     $"//{locale}[{language}]\n" +
                     "var postXHR=new XMLHttpRequest();\n" +
                     $"postXHR.open(\"PATCH\",\"https://appstoreconnect.apple.com/iris/v1/appStoreVersionLocalizations/{id}\");\n" +
                     "postXHR.setRequestHeader(\"content-type\",\"application/vnd.api+json\");\n" +
-                    $"var sendData={{data:{{type:\"appStoreVersionLocalizations\",id:\"{id}\",attributes:{{promotionalText:{JsString(promo)},description:{JsString(desc)},whatsNew:{JsString(whatsNewText)}}}}}}};\n" +
+                    $"var sendData={{data:{{type:\"appStoreVersionLocalizations\",id:\"{id}\",attributes:{{{attributes}}}}}}};\n" +
                     "postXHR.send(JSON.stringify(sendData));";
                 codes.Add(code);
             }

@@ -132,7 +132,7 @@ dotnet build -c Release
    - 点击 **查询版本信息** 查看匹配到的版本、状态以及每个本地化的可上传/跳过情况。
    - 点击 **上传 ReleaseNote 到 App Store**，确认后逐个本地化 PATCH 上传，结果和错误显示在表格与“日志”页签。
    - “同时更新 Promotional Text 和 Description”默认勾选（与网页版一致）；取消则仅更新 What's New。
-5. 无 API Key 时可用 **生成浏览器脚本 (备用)** 页签：按“使用说明”从浏览器复制 AppStoreVersions 接口返回的 JSON，粘贴后生成脚本，复制到 App Store Connect 网页开发者工具 Console 运行。
+5. 无 API Key 时可用 **生成浏览器脚本 (备用)** 页签：按“使用说明”从浏览器复制 AppStoreVersions 接口返回的 JSON，粘贴后生成脚本，复制到 App Store Connect 网页开发者工具 Console 运行。脚本生成同样提供 **“同时更新 Promotional Text 和 Description”** 勾选（默认勾选；取消勾选时脚本只包含 `whatsNew`，不会修改 Promotional Text / Description）。
 
 ## 版本匹配与语言映射说明
 

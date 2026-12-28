@@ -67,6 +67,7 @@ public class MainForm : Form
     private readonly Button _btnGetVersionData = new();
     private bool _syncingVersionId;
     private readonly CheckBox _chkUpdateAll = new();
+    private readonly CheckBox _chkScriptUpdateAll = new();
     private readonly Button _btnQuery = new();
     private readonly Button _btnUpload = new();
     private readonly Label _lblUploadInfo = new();
@@ -1167,6 +1168,12 @@ public class MainForm : Form
         _btnCopyScript.AutoSize = true;
         _btnCopyScript.Click += (_, _) => CopyText(_txtScript.Text, "脚本已复制");
         bar.Controls.Add(_btnCopyScript);
+
+        _chkScriptUpdateAll.Text = "同时更新 Promotional Text 和 Description（与上传页一致；取消勾选则只更新 What's New）";
+        _chkScriptUpdateAll.Checked = true;
+        _chkScriptUpdateAll.AutoSize = true;
+        _chkScriptUpdateAll.Margin = new Padding(12, 6, 0, 0);
+        bar.Controls.Add(_chkScriptUpdateAll);
         layout.Controls.Add(bar, 0, 1);
 
         _lblHelp.AutoSize = true;
@@ -1775,7 +1782,7 @@ public class MainForm : Form
         var dataJson = _txtVersionData.Text.Trim();
         if (dataJson.Length == 0) { Warn("请粘贴 AppStoreVersionsData 的 JSON 内容"); return; }
 
-        var result = ScriptGenerator.Generate(dataJson, version, _notes, cfg.IosConfig, _edits);
+        var result = ScriptGenerator.Generate(dataJson, version, _notes, cfg.IosConfig, _edits, _chkScriptUpdateAll.Checked);
         if (result.Errors.Count > 0)
         {
             _txtScript.Text = "生成失败:\r\n" + ToCrLf(string.Join("\r\n", result.Errors));
@@ -1784,7 +1791,7 @@ public class MainForm : Form
             return;
         }
         _txtScript.Text = ToCrLf(result.Script);
-        Log($"[脚本] 已生成版本 {result.ReleaseVersion} ReleaseNote 脚本 ({result.Script.Length} 字符)");
+        Log($"[脚本] 已生成版本 {result.ReleaseVersion} ReleaseNote 脚本 ({result.Script.Length} 字符)，更新内容: {(_chkScriptUpdateAll.Checked ? "Promotional Text + Description + What's New" : "仅 What's New")}");
         _lblStatus.Text = $"版本 {result.ReleaseVersion} ReleaseNote 代码生成！";
     }
 
