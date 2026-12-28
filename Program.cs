@@ -123,12 +123,13 @@ internal static class Program
                 if (!File.Exists(AppPaths.SettingsPath))
                     throw new InvalidOperationException($"未指定 --config，且未找到用户配置: {AppPaths.SettingsPath}（请先启动界面在“配置”页签填写并保存）");
                 var s = SettingsStorage.Load(AppPaths.SettingsPath);
-                var sid = SheetIdHelper.Extract(s.ReleaseNoteId);
+                var activeProfile = s.GetActiveProfile();
+                var sid = SheetIdHelper.Extract(activeProfile?.ReleaseNoteId ?? "");
                 bool useOAuth = !string.IsNullOrWhiteSpace(s.GoogleClientId)
                                 && !string.IsNullOrWhiteSpace(s.GoogleClientSecret)
                                 && !string.IsNullOrWhiteSpace(s.GoogleRefreshToken);
                 if (string.IsNullOrWhiteSpace(sid) || !useOAuth)
-                    throw new InvalidOperationException("用户配置中缺少 GoogleSheet 或 Google OAuth (authorized_user) 凭据信息，请先在界面“配置”页签填写并保存");
+                    throw new InvalidOperationException("用户配置中缺少当前选中的 GoogleSheet 配置或 Google OAuth (authorized_user) 凭据信息，请先在界面“配置”页签新增/选择配置并填写凭据后保存");
                 config = new ReleaseNoteConfig
                 {
                     ReleaseNoteId = sid,
@@ -140,7 +141,7 @@ internal static class Program
                         RefreshToken = s.GoogleRefreshToken,
                         TokenUri = GoogleFixed.TokenUri,
                     },
-                    IosConfig = s.IosConfig ?? new IosConfig(),
+                    IosConfig = activeProfile?.IosConfig ?? new IosConfig(),
                 };
             }
 

@@ -29,14 +29,17 @@ public class MainForm : Form
     private readonly ProgressBar _progress = new();
 
     // 配置页签
-    private readonly TextBox _txtSheetId = new();
+    private readonly ComboBox _cmbSheetId = new();
+    private readonly Button _btnAddSheetProfile = new();
+    private readonly Button _btnEditSheetProfile = new();
+    private readonly Button _btnDeleteSheetProfile = new();
     private readonly TextBox _txtGoogleClientId = new();
     private readonly TextBox _txtGoogleClientSecret = new();
     private readonly TextBox _txtGoogleRefreshToken = new();
     private readonly Button _btnImportGoogleJson = new();
     private readonly Label _lblGoogleAuthStatus = new();
-    private readonly Button _btnImportIosConfig = new();
     private readonly Button _btnSaveSettings = new();
+    private readonly Button _btnSaveIosConfig = new();
     private readonly Label _lblIosConfigStatus = new();
     private readonly Label _lblSettingsPath = new();
 
@@ -78,6 +81,10 @@ public class MainForm : Form
     private readonly TextBox _txtLog = new();
 
     // 状态
+    private List<SheetProfile> _profiles = new();
+    private SheetProfile? _activeProfile;
+    private string _activeSheetId = "";
+    private bool _loadingSheetProfiles;
     private IosConfig _iosConfig = new();
     private ParsedReleaseNotes? _notes;
     private Dictionary<string, string> _localeNotes = new();
@@ -268,9 +275,29 @@ public class MainForm : Form
             }
         }
 
-        AddSection("GoogleSheet / Google 账号凭据（用于下载 GoogleSheet）");
-        _txtSheetId.PlaceholderText = "GoogleSheet ID，或直接粘贴 https://docs.google.com/spreadsheets/d/.../edit 链接";
-        AddField("GoogleSheet ID / 链接", _txtSheetId);
+        AddSection("GoogleSheet 配置（选择使用的配置）/ Google 账号凭据（用于下载 GoogleSheet）");
+        _cmbSheetId.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cmbSheetId.SelectedIndexChanged += CmbSheetId_SelectedIndexChanged;
+        AddField("GoogleSheet 配置", _cmbSheetId);
+
+        var profileBar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        _btnAddSheetProfile.Text = "新增配置...";
+        _btnAddSheetProfile.AutoSize = true;
+        _btnAddSheetProfile.Click += BtnAddSheetProfile_Click;
+        _btnEditSheetProfile.Text = "修改 ID...";
+        _btnEditSheetProfile.AutoSize = true;
+        _btnEditSheetProfile.Click += BtnEditSheetProfile_Click;
+        _btnDeleteSheetProfile.Text = "删除配置";
+        _btnDeleteSheetProfile.AutoSize = true;
+        _btnDeleteSheetProfile.Click += BtnDeleteSheetProfile_Click;
+        profileBar.Controls.Add(_btnAddSheetProfile);
+        profileBar.Controls.Add(_btnEditSheetProfile);
+        profileBar.Controls.Add(_btnDeleteSheetProfile);
+        AddFullRow(profileBar);
+
+        _lblIosConfigStatus.AutoSize = true;
+        _lblIosConfigStatus.ForeColor = Color.DimGray;
+        AddFullRow(_lblIosConfigStatus);
 
         var googleImportBar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
         _btnImportGoogleJson.Text = "从 Google 凭据 JSON 导入...";
@@ -316,26 +343,6 @@ public class MainForm : Form
             ForeColor = Color.DimGray,
             Text = $"固定地址（无需填写）：token_uri = {GoogleFixed.TokenUri}（authorized_user refresh_token 使用此固定地址）；Drive 导出 API = {GoogleFixed.DriveExportApiBase}/{{fileId}}/export",
         }, 2);
-
-        AddSection("iOS 文案配置（Promotional Text / Description / 语言映射）");
-        var iosBar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        _btnImportIosConfig.Text = "导入 ReleaseNoteConfig.json...";
-        _btnImportIosConfig.AutoSize = true;
-        _btnImportIosConfig.Click += BtnImportIosConfig_Click;
-        _lblIosConfigStatus.AutoSize = true;
-        _lblIosConfigStatus.Margin = new Padding(10, 7, 0, 0);
-        iosBar.Controls.Add(_btnImportIosConfig);
-        iosBar.Controls.Add(_lblIosConfigStatus);
-        AddFullRow(iosBar);
-
-        AddFullRow(new Label
-        {
-            AutoSize = true,
-            MaximumSize = new Size(1100, 0),
-            ForeColor = Color.DimGray,
-            Text = "从 wmtools 导出的 ReleaseNoteConfig.json 导入 iosConfig（localNamesIpt / titlesIpt / descriptionsIpt / help）。" +
-                   "未导入时仍可下载并解析 GoogleSheet，但“查询版本信息 / 上传 iOS / 生成浏览器脚本”需要这些文案配置。",
-        });
 
         AddSection("软件更新");
         _chkAutoUpdate.Text = "启动时自动检查更新（发现新版本时弹出提示，弹窗可关闭）";
@@ -461,83 +468,207 @@ public class MainForm : Form
         }
     }
 
-    private void BtnImportIosConfig_Click(object? sender, EventArgs e)
+    private sealed class SheetProfileItem
     {
-        using var dlg = new OpenFileDialog { Filter = "ReleaseNoteConfig JSON (*.json)|*.json|所有文件 (*.*)|*.*" };
-        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        try
-        {
-            var json = File.ReadAllText(dlg.FileName);
-            if (!TryImportConfigJson(json, out var error))
-                throw new InvalidOperationException(error ?? "导入失败");
-            UpdateIosConfigUiStatus();
-            Log($"[配置] 已从 {dlg.FileName} 导入 iOS 文案配置");
-            _lblStatus.Text = "已导入 iOS 文案配置";
-        }
-        catch (Exception ex)
-        {
-            Warn("导入 ReleaseNoteConfig.json 失败: " + ex.Message);
-        }
+        public SheetProfile Profile { get; }
+        public SheetProfileItem(SheetProfile profile) => Profile = profile;
+        public override string ToString() => ProfileDisplayName(Profile.ReleaseNoteId);
     }
 
-    private bool TryImportConfigJson(string json, out string? error)
+    private static string ProfileDisplayName(string? sheetId)
+        => string.IsNullOrWhiteSpace(sheetId) ? "(未设置 GoogleSheet ID)" : sheetId.Trim();
+
+    private SheetProfile? ActiveProfile()
     {
-        error = null;
+        if (_activeProfile != null && _profiles.Contains(_activeProfile)) return _activeProfile;
+        if (_profiles.Count == 0) return null;
+        var id = SheetIdHelper.Extract(_activeSheetId);
+        if (id.Length > 0)
+        {
+            var matched = _profiles.FirstOrDefault(p =>
+                string.Equals(SheetIdHelper.Extract(p.ReleaseNoteId), id, StringComparison.OrdinalIgnoreCase));
+            if (matched != null) return matched;
+        }
+        return _profiles[0];
+    }
+
+    private void SyncActiveProfile()
+    {
+        var profile = ActiveProfile();
+        if (profile != null) profile.IosConfig = _iosConfig;
+    }
+
+    private void RebuildSheetProfileCombo()
+    {
+        _loadingSheetProfiles = true;
         try
         {
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            JsonElement iosEl;
-            if (root.TryGetProperty("iosConfig", out var ic) && ic.ValueKind == JsonValueKind.Object)
+            _cmbSheetId.Items.Clear();
+            foreach (var p in _profiles)
+                _cmbSheetId.Items.Add(new SheetProfileItem(p));
+
+            var active = ActiveProfile();
+            _activeProfile = active;
+            if (active != null)
             {
-                iosEl = ic;
-            }
-            else if (root.TryGetProperty("titlesIpt", out _) || root.TryGetProperty("descriptionsIpt", out _) || root.TryGetProperty("localNamesIpt", out _))
-            {
-                iosEl = root;
+                _activeSheetId = active.ReleaseNoteId;
+                active.IosConfig ??= new IosConfig();
+                _iosConfig = active.IosConfig;
+                for (int i = 0; i < _cmbSheetId.Items.Count; i++)
+                {
+                    if (_cmbSheetId.Items[i] is SheetProfileItem item && ReferenceEquals(item.Profile, active))
+                    {
+                        _cmbSheetId.SelectedIndex = i;
+                        break;
+                    }
+                }
             }
             else
             {
-                error = "JSON 中未找到 iosConfig / titlesIpt / descriptionsIpt / localNamesIpt";
-                return false;
+                _activeSheetId = "";
+                _cmbSheetId.SelectedIndex = -1;
+                _iosConfig = new IosConfig();
             }
-
-            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            var parsed = JsonSerializer.Deserialize<IosConfig>(iosEl.GetRawText(), opts) ?? new IosConfig();
-            if (parsed.LocalNamesIpt.Count == 0 && parsed.TitlesIpt.Count == 0 && parsed.DescriptionsIpt.Count == 0)
-            {
-                error = "iosConfig 为空";
-                return false;
-            }
-            _iosConfig = parsed;
-
-            // 兼容旧版 ReleaseNoteConfig.json：Google 字段为空时顺便带入（仅支持 authorized_user 凭据）
-            if (string.IsNullOrWhiteSpace(_txtSheetId.Text) && root.TryGetProperty("releaseNoteId", out var rid) && rid.ValueKind == JsonValueKind.String)
-                _txtSheetId.Text = rid.GetString() ?? "";
-            if (root.TryGetProperty("auth", out var auth) && auth.ValueKind == JsonValueKind.Object)
-            {
-                var authType = GetJsonString(auth, "type");
-                var refreshToken = GetJsonString(auth, "refresh_token");
-                var cid = GetJsonString(auth, "client_id");
-                var csec = GetJsonString(auth, "client_secret");
-                bool authIsOAuth = string.Equals(authType, "authorized_user", StringComparison.OrdinalIgnoreCase)
-                                   || (!string.IsNullOrWhiteSpace(refreshToken)
-                                       && !string.IsNullOrWhiteSpace(cid)
-                                       && !string.IsNullOrWhiteSpace(csec));
-                if (authIsOAuth)
-                {
-                    if (string.IsNullOrWhiteSpace(_txtGoogleClientId.Text) && cid.Length > 0) _txtGoogleClientId.Text = cid;
-                    if (string.IsNullOrWhiteSpace(_txtGoogleClientSecret.Text) && csec.Length > 0) _txtGoogleClientSecret.Text = csec;
-                    if (string.IsNullOrWhiteSpace(_txtGoogleRefreshToken.Text) && refreshToken.Length > 0) _txtGoogleRefreshToken.Text = refreshToken;
-                }
-            }
-            return true;
         }
-        catch (Exception ex)
+        finally
         {
-            error = ex.Message;
-            return false;
+            _loadingSheetProfiles = false;
         }
+        UpdateIosConfigUiStatus();
+    }
+
+    private void CmbSheetId_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (_loadingSheetProfiles) return;
+        if (_cmbSheetId.SelectedItem is not SheetProfileItem item) return;
+        if (ReferenceEquals(item.Profile, _activeProfile)) return;
+
+        CommitGridEdits();
+        SyncActiveProfile();
+        _activeProfile = item.Profile;
+        _activeSheetId = item.Profile.ReleaseNoteId;
+        _iosConfig = item.Profile.IosConfig ??= new IosConfig();
+        RefreshPlanPromoDescFromConfig();
+        UpdateIosConfigUiStatus();
+        SaveSettingsFromUi();
+        Log($"[配置] 已切换 GoogleSheet 配置: {ProfileDisplayName(_activeSheetId)}");
+    }
+
+    private void BtnAddSheetProfile_Click(object? sender, EventArgs e)
+    {
+        var input = PromptInput(this, "新增 GoogleSheet 配置",
+            "输入 GoogleSheet ID，或粘贴 https://docs.google.com/spreadsheets/d/.../edit 链接：", "");
+        if (input == null) return;
+        var id = SheetIdHelper.Extract(input);
+        if (id.Length == 0) { Warn("GoogleSheet ID 不能为空"); return; }
+        if (_profiles.Any(p => string.Equals(SheetIdHelper.Extract(p.ReleaseNoteId), id, StringComparison.OrdinalIgnoreCase)))
+        {
+            Warn("该 GoogleSheet ID 的配置已存在");
+            return;
+        }
+
+        CommitGridEdits();
+        SyncActiveProfile();
+        var profile = new SheetProfile { ReleaseNoteId = id, IosConfig = new IosConfig() };
+        _profiles.Add(profile);
+        _activeProfile = profile;
+        _activeSheetId = id;
+        _iosConfig = profile.IosConfig;
+        RebuildSheetProfileCombo();
+        RefreshPlanPromoDescFromConfig();
+        SaveSettingsFromUi();
+        Log($"[配置] 已新增 GoogleSheet 配置: {id}");
+        _lblStatus.Text = "已新增 GoogleSheet 配置";
+    }
+
+    private void BtnEditSheetProfile_Click(object? sender, EventArgs e)
+    {
+        var profile = ActiveProfile();
+        if (profile == null) { Warn("当前没有可修改的配置，请先点击“新增配置...”"); return; }
+        var input = PromptInput(this, "修改 GoogleSheet ID",
+            "输入新的 GoogleSheet ID，或粘贴 GoogleSheet 链接：", profile.ReleaseNoteId);
+        if (input == null) return;
+        var id = SheetIdHelper.Extract(input);
+        if (id.Length == 0) { Warn("GoogleSheet ID 不能为空"); return; }
+        if (_profiles.Any(p => !ReferenceEquals(p, profile) &&
+                               string.Equals(SheetIdHelper.Extract(p.ReleaseNoteId), id, StringComparison.OrdinalIgnoreCase)))
+        {
+            Warn("该 GoogleSheet ID 的配置已存在");
+            return;
+        }
+
+        CommitGridEdits();
+        SyncActiveProfile();
+        var oldId = profile.ReleaseNoteId;
+        profile.ReleaseNoteId = id;
+        _activeSheetId = id;
+        RebuildSheetProfileCombo();
+        SaveSettingsFromUi();
+        Log($"[配置] 已修改 GoogleSheet 配置 ID: {ProfileDisplayName(oldId)} -> {id}");
+        _lblStatus.Text = "已修改 GoogleSheet 配置";
+    }
+
+    private void BtnDeleteSheetProfile_Click(object? sender, EventArgs e)
+    {
+        var profile = ActiveProfile();
+        if (profile == null) { Warn("当前没有可删除的配置"); return; }
+        var name = ProfileDisplayName(profile.ReleaseNoteId);
+        if (MessageBox.Show(this, $"确定删除 GoogleSheet 配置“{name}”及其保存的 Promotional Text / Description 吗？",
+                "删除配置", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+
+        CommitGridEdits();
+        _profiles.Remove(profile);
+        _activeProfile = _profiles.FirstOrDefault();
+        _activeSheetId = _activeProfile?.ReleaseNoteId ?? "";
+        RebuildSheetProfileCombo();
+        RefreshPlanPromoDescFromConfig();
+        SaveSettingsFromUi();
+        Log($"[配置] 已删除 GoogleSheet 配置: {name}");
+        _lblStatus.Text = "已删除 GoogleSheet 配置";
+    }
+
+    private static string? PromptInput(IWin32Window owner, string title, string prompt, string initial)
+    {
+        using var dlg = new Form
+        {
+            Text = title,
+            ClientSize = new Size(560, 130),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MinimizeBox = false,
+            MaximizeBox = false,
+            ShowInTaskbar = false,
+        };
+        var lbl = new Label { Text = prompt, AutoSize = true, Location = new Point(12, 12) };
+        var txt = new TextBox
+        {
+            Text = initial,
+            Location = new Point(12, 40),
+            Width = 536,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        var ok = new Button
+        {
+            Text = "确定",
+            DialogResult = DialogResult.OK,
+            Width = 80,
+            Location = new Point(386, 88),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+        };
+        var cancel = new Button
+        {
+            Text = "取消",
+            DialogResult = DialogResult.Cancel,
+            Width = 80,
+            Location = new Point(468, 88),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+        };
+        dlg.Controls.AddRange(new Control[] { lbl, txt, ok, cancel });
+        dlg.AcceptButton = ok;
+        dlg.CancelButton = cancel;
+        txt.SelectAll();
+        return dlg.ShowDialog(owner) == DialogResult.OK ? txt.Text.Trim() : null;
     }
 
     private static bool IsIosConfigEmpty(IosConfig cfg)
@@ -545,25 +676,33 @@ public class MainForm : Form
 
     private void UpdateIosConfigUiStatus()
     {
-        if (IsIosConfigEmpty(_iosConfig))
+        if (_profiles.Count == 0)
         {
-            _lblIosConfigStatus.Text = "尚未导入 iOS 文案配置";
+            _lblIosConfigStatus.Text = "尚未创建 GoogleSheet 配置，请点击“新增配置...”";
             _lblIosConfigStatus.ForeColor = Color.Firebrick;
-            _lblHelp.Text = "点击“使用说明”查看网页版操作步骤。";
+        }
+        else if (IsIosConfigEmpty(_iosConfig))
+        {
+            _lblIosConfigStatus.Text = $"当前配置 {ProfileDisplayName(_activeSheetId)} 尚无 Promotional Text / Description，可在“iOS 本地化预览”页签编辑并保存";
+            _lblIosConfigStatus.ForeColor = Color.Firebrick;
         }
         else
         {
-            _lblIosConfigStatus.Text = $"已加载：语言映射 {_iosConfig.LocalNamesIpt.Count}，Promotional 标题 {_iosConfig.TitlesIpt.Count}，Description {_iosConfig.DescriptionsIpt.Count}";
+            _lblIosConfigStatus.Text = $"当前配置 {ProfileDisplayName(_activeSheetId)}：语言映射 {_iosConfig.LocalNamesIpt.Count}，Promotional 标题 {_iosConfig.TitlesIpt.Count}，Description {_iosConfig.DescriptionsIpt.Count}（在“iOS 本地化预览”编辑并自动保存）";
             _lblIosConfigStatus.ForeColor = Color.Green;
-            var help = _iosConfig.Help ?? "";
-            _lblHelp.Text = help.Replace("<br>", "\r\n").Replace("<br/>", "\r\n").Replace("<br />", "\r\n");
         }
+        var help = (_iosConfig.Help ?? "").Trim();
+        if (help.Length > 0)
+            _lblHelp.Text = help.Replace("<br>", "\r\n").Replace("<br/>", "\r\n").Replace("<br />", "\r\n");
+        else if (IsIosConfigEmpty(_iosConfig))
+            _lblHelp.Text = "点击“使用说明”查看网页版操作步骤。";
     }
 
     private ReleaseNoteConfig? BuildRuntimeConfig(out string? error, bool requireGoogle = true, bool requireIosConfig = false)
     {
         error = null;
-        var sheetId = SheetIdHelper.Extract(_txtSheetId.Text);
+        var activeProfile = ActiveProfile();
+        var sheetId = SheetIdHelper.Extract(activeProfile?.ReleaseNoteId ?? "");
         var clientId = _txtGoogleClientId.Text.Trim();
         var clientSecret = _txtGoogleClientSecret.Text.Trim();
         var refreshToken = _txtGoogleRefreshToken.Text.Trim();
@@ -571,7 +710,13 @@ public class MainForm : Form
         bool anyOAuth = clientId.Length > 0 || clientSecret.Length > 0 || refreshToken.Length > 0;
         if (requireGoogle)
         {
-            if (sheetId.Length == 0) { error = "请在“配置”页签填写 GoogleSheet ID 或链接"; return null; }
+            if (sheetId.Length == 0)
+            {
+                error = activeProfile == null
+                    ? "请在“配置”页签点击“新增配置...”创建 GoogleSheet 配置"
+                    : "当前 GoogleSheet 配置未设置 GoogleSheet ID，请在“配置”页签点击“修改 ID...”填写";
+                return null;
+            }
             if (!useOAuth)
             {
                 error = anyOAuth
@@ -582,7 +727,7 @@ public class MainForm : Form
         }
         if (requireIosConfig && IsIosConfigEmpty(_iosConfig))
         {
-            error = "请先在“配置”页签导入 iOS 文案配置（ReleaseNoteConfig.json）";
+            error = "请先在“iOS 本地化预览”页签编辑当前 GoogleSheet 配置的 Promotional Text / Description（修改后自动保存到本地）";
             return null;
         }
         var auth = new GoogleOAuthCredential
@@ -644,14 +789,41 @@ public class MainForm : Form
         pageLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         page.Controls.Add(pageLayout);
 
+        var topBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
+        topBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _btnSaveIosConfig.Text = "保存文案配置";
+        _btnSaveIosConfig.AutoSize = true;
+        _btnSaveIosConfig.Click += (_, _) =>
+        {
+            CommitGridEdits();
+            if (_settingsLoadFailed)
+            {
+                Warn("settings.json 读取/解密失败，请先在“配置”页签重新填写凭据并保存配置");
+                return;
+            }
+            if (ActiveProfile() == null)
+            {
+                Warn("请先在“配置”页签点击“新增配置...”创建 GoogleSheet 配置");
+                return;
+            }
+            SyncActiveProfile();
+            SaveSettingsFromUi();
+            UpdateIosConfigUiStatus();
+            Log($"[编辑] 已保存当前 GoogleSheet 配置 {ProfileDisplayName(_activeSheetId)} 的 Promotional Text / Description 到 {_settingsPath}");
+            _lblStatus.Text = "文案配置已保存";
+            MessageBox.Show(this, "当前 GoogleSheet 配置的 Promotional Text / Description 已保存。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        };
+        topBar.Controls.Add(_btnSaveIosConfig, 0, 0);
         var hint = new Label
         {
             AutoSize = true,
             ForeColor = Color.DarkBlue,
-            Text = "双击单元格或按 F2 编辑 Promotional Text / Description / What's New（多行编辑时 Ctrl+Enter 插入换行；Promotional Text 和 Description 修改后自动保存到本地 settings.json，What's New 与上传/生成脚本会使用修改后的内容）",
-            Margin = new Padding(0, 0, 0, 6),
+            Text = "双击单元格或按 F2 编辑 Promotional Text / Description / What's New（多行编辑时 Ctrl+Enter 插入换行；Promotional Text 和 Description 修改后自动保存到当前 GoogleSheet 配置，What's New 与上传/生成脚本会使用修改后的内容）",
+            Margin = new Padding(8, 7, 0, 6),
         };
-        pageLayout.Controls.Add(hint, 0, 0);
+        topBar.Controls.Add(hint, 1, 0);
+        pageLayout.Controls.Add(topBar, 0, 0);
 
         ConfigureGrid(_dgvLocales);
         _dgvLocales.ReadOnly = false;
@@ -714,17 +886,56 @@ public class MainForm : Form
             {
                 Log($"[编辑] settings.json 读取/解密失败，{row.Language} 的 {fieldName} 暂未保存到本地；请先在“配置”页签重新填写凭据并保存配置");
             }
+            else if (ActiveProfile() == null)
+            {
+                Log($"[编辑] 当前没有 GoogleSheet 配置，{row.Language} 的 {fieldName} 暂未保存到本地；请先在“配置”页签点击“新增配置...”");
+                _lblStatus.Text = "请先在“配置”页签新增 GoogleSheet 配置";
+            }
             else
             {
                 SaveSettingsFromUi();
                 UpdateIosConfigUiStatus();
-                Log($"[编辑] 已将 {row.Language} 的 {fieldName} 保存到 {_settingsPath}");
+                Log($"[编辑] 已将 {row.Language} 的 {fieldName} 保存到当前 GoogleSheet 配置 ({_settingsPath})");
             }
         }
     }
 
     private static string NormalizeLf(string? text)
         => (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+
+    /// <summary>切换 GoogleSheet 配置后，用当前配置的 Promotional Text / Description 刷新预览表，保留 What's New 编辑。</summary>
+    private void RefreshPlanPromoDescFromConfig()
+    {
+        if (_plan.Count == 0) return;
+        var newEdits = new Dictionary<string, LocaleTexts>();
+        foreach (var row in _plan)
+        {
+            var promo = IosConfig.DecodeConfigText(_iosConfig.TitlesIpt.GetValueOrDefault(row.Language));
+            var desc = IosConfig.DecodeConfigText(_iosConfig.DescriptionsIpt.GetValueOrDefault(row.Language));
+            row.PromotionalText = promo;
+            row.Description = desc;
+            if (row.Valid)
+            {
+                var missing = new List<string>();
+                if (promo.Length == 0) missing.Add("PromotionalText");
+                if (desc.Length == 0) missing.Add("Description");
+                row.Status = missing.Count == 0 ? "可上传" : $"可上传(缺少{string.Join("/", missing)})";
+            }
+            if (_localeNotes.TryGetValue(row.Language, out var originalWhatsNew) &&
+                !string.Equals(row.WhatsNew, originalWhatsNew, StringComparison.Ordinal))
+            {
+                newEdits[row.Locale] = new LocaleTexts
+                {
+                    PromotionalText = promo,
+                    Description = desc,
+                    WhatsNew = row.WhatsNew,
+                };
+            }
+        }
+        _edits.Clear();
+        foreach (var kv in newEdits) _edits[kv.Key] = kv.Value;
+        BindPlanGrid();
+    }
 
     private static void ConfigureGrid(DataGridView grid)
     {
@@ -961,11 +1172,17 @@ public class MainForm : Form
             if (File.Exists(_settingsPath))
             {
                 var s = SettingsStorage.Load(_settingsPath);
-                _txtSheetId.Text = s.ReleaseNoteId;
+                _profiles = s.SheetProfiles ?? new List<SheetProfile>();
+                foreach (var p in _profiles) p.IosConfig ??= new IosConfig();
+                _activeSheetId = s.ActiveSheetId ?? "";
+                _activeProfile = _profiles.FirstOrDefault(p =>
+                    string.Equals(SheetIdHelper.Extract(p.ReleaseNoteId), SheetIdHelper.Extract(_activeSheetId), StringComparison.OrdinalIgnoreCase))
+                    ?? _profiles.FirstOrDefault();
+                if (_activeProfile != null) _activeSheetId = _activeProfile.ReleaseNoteId;
+
                 _txtGoogleClientId.Text = s.GoogleClientId ?? "";
                 _txtGoogleClientSecret.Text = s.GoogleClientSecret ?? "";
                 _txtGoogleRefreshToken.Text = s.GoogleRefreshToken ?? "";
-                _iosConfig = s.IosConfig ?? new IosConfig();
 
                 _txtIssuerId.Text = s.IssuerId;
                 _txtKeyId.Text = s.KeyId;
@@ -987,33 +1204,7 @@ public class MainForm : Form
             Log("原 settings.json 未被修改；请重新填写凭据并点击“保存配置”（或关闭程序后重新打开会再次尝试）。");
         }
 
-        // 旧版本在用户目录遗留的 ReleaseNoteConfig.json：自动导入缺失的配置
-        var hasGoogleCredential = OAuthFieldsComplete();
-        var needLegacyImport = string.IsNullOrWhiteSpace(_txtSheetId.Text)
-                               || !hasGoogleCredential
-                               || IsIosConfigEmpty(_iosConfig);
-        if (needLegacyImport && File.Exists(AppPaths.LegacyUserConfigPath))
-        {
-            try
-            {
-                if (TryImportConfigJson(File.ReadAllText(AppPaths.LegacyUserConfigPath), out var impErr))
-                {
-                    Log($"[配置] 已从旧版用户配置自动导入: {AppPaths.LegacyUserConfigPath}");
-                    UpdateIosConfigUiStatus();
-                    UpdateGoogleAuthUiStatus();
-                    SaveSettingsFromUi();
-                }
-                else if (!string.IsNullOrEmpty(impErr))
-                {
-                    Log("[配置] 旧版用户配置导入失败: " + impErr);
-                }
-            }
-            catch (Exception ex)
-            {
-                Log("[配置] 旧版用户配置导入失败: " + ex.Message);
-            }
-        }
-        UpdateIosConfigUiStatus();
+        RebuildSheetProfileCombo();
         UpdateGoogleAuthUiStatus();
     }
 
@@ -1021,13 +1212,14 @@ public class MainForm : Form
     {
         try
         {
+            SyncActiveProfile();
             var s = new AscSettings
             {
-                ReleaseNoteId = _txtSheetId.Text.Trim(),
+                SheetProfiles = _profiles,
+                ActiveSheetId = _activeSheetId,
                 GoogleClientId = _txtGoogleClientId.Text.Trim(),
                 GoogleClientSecret = _txtGoogleClientSecret.Text.Trim(),
                 GoogleRefreshToken = _txtGoogleRefreshToken.Text.Trim(),
-                IosConfig = _iosConfig,
 
                 IssuerId = _txtIssuerId.Text.Trim(),
                 KeyId = _txtKeyId.Text.Trim(),

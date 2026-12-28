@@ -17,9 +17,6 @@ public static class AppPaths
     /// <summary>用户目录下保存界面输入的 Google/Sheet/iOS 文案/App Store Connect 设置。</summary>
     public static string SettingsPath { get; } = Path.Combine(ConfigDir, "settings.json");
 
-    /// <summary>旧版本遗留在用户目录的 ReleaseNoteConfig.json，仅用于首次升级时自动导入。</summary>
-    public static string LegacyUserConfigPath { get; } = Path.Combine(ConfigDir, "ReleaseNoteConfig.json");
-
     /// <summary>下载的 releaseNote.xlsx 默认保存位置。</summary>
     public static string DefaultXlsxPath { get; } = Path.Combine(DataDir, "releaseNote.xlsx");
 

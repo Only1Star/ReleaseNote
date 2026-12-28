@@ -148,16 +148,28 @@ public class LocaleTexts
     public string WhatsNew { get; set; } = "";
 }
 
+/// <summary>
+/// 一套按 GoogleSheet ID 区分的本地配置，包含 iOS 本地化预览使用的 Promotional Text / Description / 语言映射。
+/// </summary>
+public class SheetProfile
+{
+    [JsonPropertyName("releaseNoteId")]
+    public string ReleaseNoteId { get; set; } = "";
+
+    [JsonPropertyName("iosConfig")]
+    public IosConfig IosConfig { get; set; } = new();
+}
+
 /// <summary>App Store Connect API 设置，保存在 %APPDATA%\ReleaseNoteTool\config\settings.json（Google 凭据字段由 SettingsStorage 用 DPAPI 加密落盘）。</summary>
 public class AscSettings
 {
-    // Google 账号 / GoogleSheet
-    public string ReleaseNoteId { get; set; } = "";
+    // Google 账号 / GoogleSheet 多套配置（按 GoogleSheet ID 区分）
+    public List<SheetProfile> SheetProfiles { get; set; } = new();
+    public string ActiveSheetId { get; set; } = "";
     // OAuth authorized_user 凭据
     public string GoogleClientId { get; set; } = "";
     public string GoogleClientSecret { get; set; } = "";
     public string GoogleRefreshToken { get; set; } = "";
-    public IosConfig IosConfig { get; set; } = new();
 
     // App Store Connect API
     public string IssuerId { get; set; } = "";
@@ -171,6 +183,20 @@ public class AscSettings
     // 软件更新（固定使用 GitHub Release 模式，仓库见 UpdateService.DefaultGitHubRepo）
     public bool AutoCheckUpdate { get; set; } = true;
     public string SkippedUpdateVersion { get; set; } = "";
+
+    /// <summary>获取当前选中的 GoogleSheet 配置；找不到时回退到第一套配置。</summary>
+    public SheetProfile? GetActiveProfile()
+    {
+        if (SheetProfiles == null || SheetProfiles.Count == 0) return null;
+        var id = SheetIdHelper.Extract(ActiveSheetId);
+        if (id.Length > 0)
+        {
+            var matched = SheetProfiles.FirstOrDefault(p =>
+                string.Equals(SheetIdHelper.Extract(p.ReleaseNoteId), id, StringComparison.OrdinalIgnoreCase));
+            if (matched != null) return matched;
+        }
+        return SheetProfiles[0];
+    }
 }
 
 /// <summary>固定的 Google URL 与 GoogleSheet ID 解析。</summary>

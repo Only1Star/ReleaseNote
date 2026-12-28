@@ -65,7 +65,7 @@ dotnet build -c Release
 程序目录不再需要也不需要携带 `config` 文件夹，**程序本身不内置任何账号或 Sheet 配置**；除固定的 Google App Store API 地址外，所有账号/Sheet/文案/API Key 设置都在程序界面的 **“配置”** 页签和 **“上传 iOS”** 页签输入，并自动保存到当前用户目录 `%APPDATA%\ReleaseNoteTool\config\settings.json`，因此整个程序目录可放在 `C:\Program Files\` 等只读位置运行。
 
 - **“配置”页签**可输入/导入：
-  - **GoogleSheet ID 或链接**：填纯 ID 或粘贴 `https://docs.google.com/spreadsheets/d/.../edit` 链接均可
+  - **GoogleSheet 配置（下拉选择）**：本地保存多套配置，按 GoogleSheet ID 区分；下拉框用于选择当前使用的配置，支持“新增配置... / 修改 ID... / 删除配置”。新增/修改 ID 时可填纯 ID 或粘贴 `https://docs.google.com/spreadsheets/d/.../edit` 链接（自动提取 ID）。
   - **Google 账号凭据（仅支持 OAuth 用户凭据 `authorized_user`）**：
     - **OAuth 用户凭据 JSON (`authorized_user`)**：`client_id` + `client_secret` + `refresh_token`，可在“OAuth 用户凭据 (authorized_user)”中直接填写，或点 **“从 Google 凭据 JSON 导入...”** 选择如下格式文件：
 
@@ -85,15 +85,14 @@ dotnet build -c Release
       - 若 Google Cloud 项目未启用 Google Sheets API，请在控制台启用，或重新生成带 `https://www.googleapis.com/auth/drive.readonly` scope 的 `refresh_token`。
     - 仅支持 `authorized_user` 凭据 JSON；导入 `service_account` 服务账号 JSON 会提示不支持。
   - 固定地址固定写在程序中，无需填写：`token_uri = https://oauth2.googleapis.com/token`（`authorized_user` 使用此地址）、`https://www.googleapis.com/drive/v3/files/{fileId}/export`
-  - **iOS 文案配置**：点“导入 ReleaseNoteConfig.json...”选择 wmtools 导出的 `ReleaseNoteConfig.json`，导入其中的 `iosConfig`（`localNamesIpt` / `titlesIpt` / `descriptionsIpt` / `help`）；若文件里包含 `releaseNoteId`、`auth`（authorized_user）且对应输入框为空，会顺便带入。导入后即保存在 `settings.json`，无需重复导入；只下载/解析 GoogleSheet 时可不导入，此时 Promotional Text / Description 为空。若配置缺少 `localNamesIpt` 或其中没有对应 locale，会使用内置默认语言映射回退（`zh-Hans → zh-CN`、`zh-Hant → zh-TW`、`ar-SA/he/hi/ms/no/uk/vi → en-US` 等），预览中已有文案数据时可直接查询/上传而无需重新导入。
+  - **iOS 文案配置（Promotional Text / Description）**：统一在 **“iOS 本地化预览”** 页签编辑，不再提供导入 ReleaseNoteConfig.json 的入口。每套 GoogleSheet 配置分别保存自己的 Promotional Text / Description，修改单元格后自动保存到 `settings.json` 当前配置，也可点击“保存文案配置”手动保存；语言映射（`localNamesIpt`）缺失或未包含 locale 时使用内置默认映射回退（`zh-Hans → zh-CN`、`zh-Hant → zh-TW`、`ar-SA/he/hi/ms/no/uk/vi → en-US` 等）。旧版 `settings.json` 中的单个 ReleaseNoteId + iosConfig 首次加载时会自动迁移为第一套 GoogleSheet 配置。
 - **“上传 iOS”页签**输入 App Store Connect API 设置（Issuer ID / Key ID / `.p8` 路径 / App ID / Bundle ID / AppStoreVersions ID）。
 - 下载的 GoogleSheet 默认保存到 `%APPDATA%\ReleaseNoteTool\data\releaseNote.xlsx`。
-- 旧版本已在用户目录保存过 `%APPDATA%\ReleaseNoteTool\config\ReleaseNoteConfig.json` 的，首次启动会自动把其中配置导入到 `settings.json`。
 
 > `%APPDATA%\ReleaseNoteTool\config\settings.json` 中的 Google 凭据字段（`GoogleClientId`、`GoogleClientSecret`、`GoogleRefreshToken`）使用 **Windows DPAPI（CurrentUser 范围）加密**保存，格式为 `dpapi:1:<Base64>`，只能由保存它的当前 Windows 用户在本机解密：
 > - 旧版明文 `settings.json` 首次加载时会自动迁移为加密格式；
 > - 将 `settings.json` 复制给其他 Windows 用户或其他电脑后，加密凭据无法解密，需要在“配置”页签重新填写/导入；
-> - 非凭据字段（GoogleSheet ID、iOS 文案、更新地址等）仍为明文；请勿提交到公共仓库或外传。
+> - 非凭据字段（GoogleSheet 配置、iOS 文案等）仍为明文；请勿提交到公共仓库或外传。
 
 ## 自动检查更新 / 主动更新
 
@@ -124,9 +123,9 @@ dotnet build -c Release
 
 ## 使用步骤
 
-1. 启动 `ReleaseNoteTool.exe`，在 **“配置”** 页签填写/导入 GoogleSheet、Google OAuth 凭据（`authorized_user` JSON）和 iOS 文案配置（首次使用），点击“保存配置”。
+1. 启动 `ReleaseNoteTool.exe`，在 **“配置”** 页签新增/选择 GoogleSheet 配置（下拉框按 GoogleSheet ID 区分，可新增/修改 ID/删除）并填写/导入 Google OAuth 凭据（`authorized_user` JSON），点击“保存配置”。Promotional Text / Description 在“iOS 本地化预览”页签编辑并保存到当前配置。
 2. 填写版本号（如 `1.27`），点击 **下载 GoogleSheet 并解析**（也可“解析本地 Excel...”）。
-3. 在 **预览文本 (Android/通用)** / **iOS 本地化预览** 页签核对解析结果。iOS 本地化预览表格中 Promotional Text、Description、What's New 三列可直接双击单元格（或按 F2）编辑，修改内容会保留并在后续的 API 上传和“生成浏览器脚本”中使用。其中 **Promotional Text 和 Description 修改后会自动写回 `settings.json` 的 `IosConfig.titlesIpt` / `descriptionsIpt` 并保存到本地**，重新解析或重启程序后仍保留；What's New 来自 GoogleSheet 版本内容，重新解析新版本时清空修改。
+3. 在 **预览文本 (Android/通用)** / **iOS 本地化预览** 页签核对解析结果。iOS 本地化预览表格中 Promotional Text、Description、What's New 三列可直接双击单元格（或按 F2）编辑，修改内容会保留并在后续的 API 上传和“生成浏览器脚本”中使用。其中当前选中的 GoogleSheet 配置的 **Promotional Text 和 Description 修改后会自动写回 `settings.json` 中该配置的 `titlesIpt` / `descriptionsIpt` 并保存到本地**，也可点击“保存文案配置”手动保存，重新解析或重启程序后仍保留；切换“配置”页签的 GoogleSheet 下拉选择即可使用对应配置的文案。What's New 来自 GoogleSheet 版本内容，重新解析新版本时清空修改。
 4. 上传 iOS（**上传 iOS (App Store Connect API)** 页签）：
    - 在 App Store Connect → 用户和访问 → 集成 → App Store Connect API 创建 Key（App Manager 及以上权限），获取 **Issuer ID**、**Key ID** 并下载 `.p8`（只可下载一次）。
    - 填写 Issuer ID、Key ID、私钥文件；填写 **App ID** 或 **Bundle ID**（按顶部版本号自动查询版本），或者直接填写 **AppStoreVersions ID**（网页流程中过滤 `AppStoreVersions` 得到的 ID）。
@@ -145,9 +144,9 @@ dotnet build -c Release
 ## 命令行模式（便于验证/自动化）
 
 ```bat
-:: 不指定 --config 时读取界面保存的用户配置 %APPDATA%\ReleaseNoteTool\config\settings.json（自动解密 DPAPI 凭据）
+:: 不指定 --config 时读取界面保存的用户配置 %APPDATA%\ReleaseNoteTool\config\settings.json（自动解密 DPAPI 凭据，并使用“配置”页签当前选中的 GoogleSheet 配置）
 ReleaseNoteTool.exe --cli --download --version 1.27 --out preview.txt --locales
-:: 也可显式指定外部凭据配置文件（如旧格式 ReleaseNoteConfig.json，文件需自行妥善保管）
+:: 也可显式指定外部凭据配置文件（文件需自行妥善保管）
 ReleaseNoteTool.exe --cli --config path\to\ReleaseNoteConfig.json --download --version 1.27 --out preview.txt --locales
 ReleaseNoteTool.exe --cli --config path\to\ReleaseNoteConfig.json --file data\releaseNote.xlsx --version 1.27 --print-preview
 ReleaseNoteTool.exe --cli --config path\to\ReleaseNoteConfig.json --file data\releaseNote.xlsx --version 1.27 --script-json versions.json

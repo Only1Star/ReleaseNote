@@ -164,12 +164,105 @@ public static class SettingsStorage
         settings.GoogleClientSecret = DecryptField(settings.GoogleClientSecret, nameof(AscSettings.GoogleClientSecret), ref needsMigration);
         settings.GoogleRefreshToken = DecryptField(settings.GoogleRefreshToken, nameof(AscSettings.GoogleRefreshToken), ref needsMigration);
 
+        if (MigrateSettings(json, settings))
+            needsMigration = true;
+
         if (needsMigration)
         {
             try { Save(path, settings); }
             catch { /* 迁移失败不阻止本次使用，下次保存时会再次写入加密格式 */ }
         }
         return settings;
+    }
+
+    /// <summary>
+    /// 兼容旧版 settings.json：旧版只有单个 ReleaseNoteId + iosConfig，迁移为按 GoogleSheet ID 区分的多套配置。
+    /// 同时规范化 GoogleSheet ID/链接并确保当前选中配置有效。
+    /// </summary>
+    private static bool MigrateSettings(string json, AscSettings settings)
+    {
+        bool changed = false;
+        settings.SheetProfiles ??= new List<SheetProfile>();
+        foreach (var profile in settings.SheetProfiles)
+        {
+            if (profile.IosConfig == null)
+            {
+                profile.IosConfig = new IosConfig();
+                changed = true;
+            }
+            var normalized = SheetIdHelper.Extract(profile.ReleaseNoteId);
+            if (!string.Equals(normalized, profile.ReleaseNoteId, StringComparison.Ordinal))
+            {
+                profile.ReleaseNoteId = normalized;
+                changed = true;
+            }
+        }
+
+        if (settings.SheetProfiles.Count == 0)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    string legacyId = "";
+                    IosConfig? legacyIos = null;
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, "ReleaseNoteId", StringComparison.OrdinalIgnoreCase) &&
+                            prop.Value.ValueKind == JsonValueKind.String)
+                        {
+                            legacyId = SheetIdHelper.Extract(prop.Value.GetString());
+                        }
+                        else if (string.Equals(prop.Name, "IosConfig", StringComparison.OrdinalIgnoreCase) &&
+                                 prop.Value.ValueKind == JsonValueKind.Object)
+                        {
+                            legacyIos = JsonSerializer.Deserialize<IosConfig>(prop.Value.GetRawText(), ReadOptions);
+                        }
+                    }
+                    if (legacyId.Length > 0 || (legacyIos != null &&
+                        (legacyIos.LocalNamesIpt.Count > 0 || legacyIos.TitlesIpt.Count > 0 || legacyIos.DescriptionsIpt.Count > 0)))
+                    {
+                        settings.SheetProfiles.Add(new SheetProfile
+                        {
+                            ReleaseNoteId = legacyId,
+                            IosConfig = legacyIos ?? new IosConfig(),
+                        });
+                        if (string.IsNullOrWhiteSpace(settings.ActiveSheetId))
+                            settings.ActiveSheetId = legacyId;
+                        changed = true;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // JSON 已由上面的反序列化校验，忽略迁移解析问题
+            }
+        }
+
+        if (settings.SheetProfiles.Count > 0)
+        {
+            var active = SheetIdHelper.Extract(settings.ActiveSheetId);
+            var match = settings.SheetProfiles.FirstOrDefault(p =>
+                string.Equals(p.ReleaseNoteId, active, StringComparison.OrdinalIgnoreCase));
+            if (match == null)
+            {
+                match = settings.SheetProfiles[0];
+                settings.ActiveSheetId = match.ReleaseNoteId;
+                changed = true;
+            }
+            else if (!string.Equals(active, settings.ActiveSheetId, StringComparison.Ordinal))
+            {
+                settings.ActiveSheetId = match.ReleaseNoteId;
+                changed = true;
+            }
+        }
+        else if (!string.IsNullOrEmpty(settings.ActiveSheetId))
+        {
+            settings.ActiveSheetId = "";
+            changed = true;
+        }
+        return changed;
     }
 
     private static string DecryptField(string? value, string fieldName, ref bool needsMigration)

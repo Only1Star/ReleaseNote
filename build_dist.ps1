@@ -42,10 +42,10 @@ ReleaseNote 工具 v$version 使用说明
 
 1. 运行 ReleaseNoteTool.exe 即可启动，无需安装 .NET 运行时。
 2. 首次使用请在“配置”页签填写/导入：
-   - GoogleSheet ID 或链接
+   - GoogleSheet 配置：下拉框选择当前使用的配置（本地保存多套配置，按 GoogleSheet ID 区分，可新增/修改 ID/删除）
    - Google 账号凭据：OAuth 用户凭据 JSON (authorized_user，包含 client_id/client_secret/refresh_token)
      点“从 Google 凭据 JSON 导入...”可导入 authorized_user JSON
-   - iOS 文案配置（导入 ReleaseNoteConfig.json 中的 iosConfig）
+   - Promotional Text / Description：在“iOS 本地化预览”页签编辑并保存到当前 GoogleSheet 配置
    - 软件更新：固定使用 GitHub Release 模式（仓库 Only1Star/ReleaseNote，不可更改），检查更新弹窗中可点击 Git 地址超链接
 3. 在顶部填写版本号，点击“下载 GoogleSheet 并解析”，在“预览文本”/“iOS 本地化预览”页签核对内容。
 4. 在“上传 iOS”页签填写 App Store Connect API 设置，查询版本并上传；无 API Key 时可使用“生成浏览器脚本(备用)”页签。
