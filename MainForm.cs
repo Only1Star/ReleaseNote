@@ -750,7 +750,7 @@ public class MainForm : Form
             {
                 error = activeProfile == null
                     ? "请在“配置”页签点击“新增配置...”创建 GoogleSheet 配置"
-                    : "当前 GoogleSheet 配置未设置 GoogleSheet ID，请在“配置”页签点击“修改 ID...”填写";
+                    : "当前 GoogleSheet 配置未设置 GoogleSheet ID，请在“配置”页签点击“编辑配置...”填写";
                 return null;
             }
             if (!useOAuth)
@@ -1412,6 +1412,23 @@ public class MainForm : Form
         _localeNotes = parsed.BuildLocaleNotes();
         _edits.Clear();
         foreach (var w in parsed.Warnings) Log("[警告] " + w);
+
+        // AppleStoreStrings 工作表的 Promotional Text / Description → 填入当前配置（按 iOS 语言标签），
+        // Release Notes 工作表的版本内容 → What's New（_localeNotes）。
+        var sheetPromos = parsed.BuildLocalePromotionalTexts();
+        var sheetDescs = parsed.BuildLocaleDescriptions();
+        if (sheetPromos.Count > 0 || sheetDescs.Count > 0)
+        {
+            foreach (var kv in sheetPromos) SetConfigText(_iosConfig.TitlesIpt, kv.Key, kv.Value);
+            foreach (var kv in sheetDescs) SetConfigText(_iosConfig.DescriptionsIpt, kv.Key, kv.Value);
+            SyncActiveProfile();
+            UpdateIosConfigUiStatus();
+            Log($"[解析] 已从 \"{ReleaseNoteParser.AppleStoreStringsSheet}\" 读取 Promotional Text（{sheetPromos.Count} 个 iOS 语言标签）和 Description（{sheetDescs.Count} 个 iOS 语言标签），填入当前 GoogleSheet 配置 {ActiveProfileDisplayName()} 的 iOS 本地化预览");
+        }
+        else
+        {
+            Log($"[解析] \"{ReleaseNoteParser.AppleStoreStringsSheet}\" 中没有可用的 Promotional Text / Description，iOS 本地化预览使用本地已保存文案");
+        }
 
         _txtPreview.Text = ToCrLf(parsed.BuildGenericPreview());
         ShowParsedLocales(parsed, cfg);

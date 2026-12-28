@@ -5,7 +5,7 @@ Windows 桌面工具（C# WinForms，.NET 8）：下载 GoogleSheet → 解析 E
 逻辑对齐 wmtools 中的 `FuncReleaseNote.js` 与 `PageReleaseNote.vue`：
 
 - **下载**：用 OAuth 用户凭据（`authorized_user`）调用 Drive API 把 `releaseNoteId` 对应的 GoogleSheet 导出为 `releaseNote.xlsx`
-- **解析**：读取 `Release Notes` 工作表（第 3 列匹配版本号，第 1 行是语言代码）和 `AppleStoreStrings` 工作表
+- **解析**：读取 `Release Notes` 工作表（第 3 列匹配版本号，第 1 行是语言代码，版本内容作为 What's New）和 `AppleStoreStrings` 工作表（`Language` / `Promotional Text` / `Description` 列，自动填入 iOS 本地化预览）
 - **预览**：生成与 `ParseReleaseNote` 完全一致的 `<语言标签>…</语言标签>` 文本
 - **上传 iOS**：
   - 推荐：App Store Connect 官方 API（ES256 JWT，API Key），按 `iosConfig.localNamesIpt / titlesIpt / descriptionsIpt` 映射本地化语言，PATCH `appStoreVersionLocalizations` 的 `promotionalText` / `description` / `whatsNew`
@@ -85,7 +85,7 @@ dotnet build -c Release
       - 若 Google Cloud 项目未启用 Google Sheets API，请在控制台启用，或重新生成带 `https://www.googleapis.com/auth/drive.readonly` scope 的 `refresh_token`。
     - 仅支持 `authorized_user` 凭据 JSON；导入 `service_account` 服务账号 JSON 会提示不支持。
   - 固定地址固定写在程序中，无需填写：`token_uri = https://oauth2.googleapis.com/token`（`authorized_user` 使用此地址）、`https://www.googleapis.com/drive/v3/files/{fileId}/export`
-  - **iOS 文案配置（Promotional Text / Description）**：统一在 **“iOS 本地化预览”** 页签编辑，不再提供导入 ReleaseNoteConfig.json 的入口。每套 GoogleSheet 配置分别保存自己的 Promotional Text / Description，修改单元格后自动保存到 `settings.json` 当前配置，也可点击“保存文案配置”手动保存；语言映射（`localNamesIpt`）缺失或未包含 locale 时使用内置默认映射回退（`zh-Hans → zh-CN`、`zh-Hant → zh-TW`、`ar-SA/he/hi/ms/no/uk/vi → en-US` 等）。旧版 `settings.json` 中的单个 ReleaseNoteId + iosConfig 首次加载时会自动迁移为第一套 GoogleSheet 配置。
+  - **iOS 文案配置（Promotional Text / Description）**：下载或解析本地 Excel 时，自动读取 `AppleStoreStrings` 工作表的 `Promotional Text`、`Description` 列（按 `Language` 列映射到对应 iOS 语言标签）填入“iOS 本地化预览”并保存到当前 GoogleSheet 配置；`Release Notes` 工作表当前版本的内容作为 What's New。统一在 **“iOS 本地化预览”** 页签编辑，不再提供导入 ReleaseNoteConfig.json 的入口。每套 GoogleSheet 配置分别保存自己的 Promotional Text / Description，修改单元格后自动保存到 `settings.json` 当前配置，也可点击“保存文案配置”手动保存；语言映射（`localNamesIpt`）缺失或未包含 locale 时使用内置默认映射回退（`zh-Hans → zh-CN`、`zh-Hant → zh-TW`、`ar-SA/he/hi/ms/no/uk/vi → en-US` 等）。旧版 `settings.json` 中的单个 ReleaseNoteId + iosConfig 首次加载时会自动迁移为第一套 GoogleSheet 配置。
 - **“上传 iOS”页签**输入 App Store Connect API 设置（Issuer ID / Key ID / `.p8` 路径 / App ID / Bundle ID / AppStoreVersions ID）。
 - 下载的 GoogleSheet 默认保存到 `%APPDATA%\ReleaseNoteTool\data\releaseNote.xlsx`。
 
@@ -123,9 +123,9 @@ dotnet build -c Release
 
 ## 使用步骤
 
-1. 启动 `ReleaseNoteTool.exe`，在 **“配置”** 页签新增/选择 GoogleSheet 配置（下拉框按 GoogleSheet ID 区分，每个配置可设置别名，可新增/编辑/删除）并填写/导入 Google OAuth 凭据（`authorized_user` JSON），点击“保存配置”。Promotional Text / Description 在“iOS 本地化预览”页签编辑并保存到当前配置。
+1. 启动 `ReleaseNoteTool.exe`，在 **“配置”** 页签新增/选择 GoogleSheet 配置（下拉框按 GoogleSheet ID 区分，每个配置可设置别名，可新增/编辑/删除）并填写/导入 Google OAuth 凭据（`authorized_user` JSON），点击“保存配置”。Promotional Text / Description 可从 GoogleSheet 的 `AppleStoreStrings` 自动读取，也可在“iOS 本地化预览”页签编辑并保存到当前配置。
 2. 填写版本号（如 `1.27`），点击 **下载 GoogleSheet 并解析**（也可“解析本地 Excel...”）。
-3. 在 **预览文本 (Android/通用)** / **iOS 本地化预览** 页签核对解析结果。iOS 本地化预览表格中 Promotional Text、Description、What's New 三列可直接双击单元格（或按 F2）编辑，修改内容会保留并在后续的 API 上传和“生成浏览器脚本”中使用。其中当前选中的 GoogleSheet 配置的 **Promotional Text 和 Description 修改后会自动写回 `settings.json` 中该配置的 `titlesIpt` / `descriptionsIpt` 并保存到本地**，也可点击“保存文案配置”手动保存，重新解析或重启程序后仍保留；切换“配置”页签的 GoogleSheet 下拉选择即可使用对应配置的文案。What's New 来自 GoogleSheet 版本内容，重新解析新版本时清空修改。
+3. 在 **预览文本 (Android/通用)** / **iOS 本地化预览** 页签核对解析结果。iOS 本地化预览表格中 **Promotional Text、Description 来自 `AppleStoreStrings` 工作表的同名列**，**What's New 来自 `Release Notes` 工作表当前版本内容**；三列均可直接双击单元格（或按 F2）编辑，修改内容会保留并在后续的 API 上传和“生成浏览器脚本”中使用。其中当前选中的 GoogleSheet 配置的 **Promotional Text 和 Description 修改后会自动写回 `settings.json` 中该配置的 `titlesIpt` / `descriptionsIpt` 并保存到本地**，也可点击“保存文案配置”手动保存；重新解析时会以 GoogleSheet `AppleStoreStrings` 中的非空内容覆盖对应语言标签的本地文案，重启程序后仍保留；切换“配置”页签的 GoogleSheet 下拉选择即可使用对应配置的文案。What's New 来自 GoogleSheet 版本内容，重新解析新版本时清空修改。
 4. 上传 iOS（**上传 iOS (App Store Connect API)** 页签）：
    - 在 App Store Connect → 用户和访问 → 集成 → App Store Connect API 创建 Key（App Manager 及以上权限），获取 **Issuer ID**、**Key ID** 并下载 `.p8`（只可下载一次）。
    - 填写 Issuer ID、Key ID、私钥文件；填写 **App ID** 或 **Bundle ID**（按顶部版本号自动查询版本），或者直接填写 **AppStoreVersions ID**（网页流程中过滤 `AppStoreVersions` 得到的 ID）。

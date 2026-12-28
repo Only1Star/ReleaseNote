@@ -6,7 +6,10 @@ public class LanguageNote
 {
     public string Language { get; set; } = "";
     public string Content { get; set; } = "";
-    public string? Title { get; set; }
+    /// <summary>AppleStoreStrings 工作表中的 Promotional Text。</summary>
+    public string PromotionalText { get; set; } = "";
+    /// <summary>AppleStoreStrings 工作表中的 Description。</summary>
+    public string Description { get; set; } = "";
 }
 
 public class ReleaseNoteException : Exception
@@ -83,6 +86,34 @@ public class ParsedReleaseNotes
             {
                 result[tag] = normalized;
             }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 生成 iOS 语言标签(如 en-US / zh-CN) → Promotional Text 的映射（来自 AppleStoreStrings 工作表）。
+    /// 只包含非空内容；没有填写时由调用方保留本地已有配置。
+    /// </summary>
+    public Dictionary<string, string> BuildLocalePromotionalTexts()
+        => BuildLocaleStoreTexts(note => note.PromotionalText);
+
+    /// <summary>
+    /// 生成 iOS 语言标签(如 en-US / zh-CN) → Description 的映射（来自 AppleStoreStrings 工作表）。
+    /// 只包含非空内容；没有填写时由调用方保留本地已有配置。
+    /// </summary>
+    public Dictionary<string, string> BuildLocaleDescriptions()
+        => BuildLocaleStoreTexts(note => note.Description);
+
+    private Dictionary<string, string> BuildLocaleStoreTexts(Func<LanguageNote, string> selector)
+    {
+        var result = new Dictionary<string, string>();
+        foreach (var (key, tags) in AndroidLanguages)
+        {
+            if (!Languages.TryGetValue(key, out var note)) continue;
+            var text = (selector(note) ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+            if (text.Length == 0) continue;
+            foreach (var tag in tags)
+                result[tag] = text;
         }
         return result;
     }
@@ -185,16 +216,52 @@ public static class ReleaseNoteParser
         if (result.Languages.Count == 0)
             throw new ReleaseNoteException($"版本 {version} 没有解析到任何语言的 ReleaseNote");
 
-        if (sheets.TryGetValue(AppleStoreStringsSheet, out var titleRows))
+        if (sheets.TryGetValue(AppleStoreStringsSheet, out var titleRows) && titleRows.Count > 0)
         {
-            for (int i = 1; i < titleRows.Count; i++)
+            // 表头：Language | Name | Subtitle | Promotional Text | Description | Keywords | 备注
+            // 按表头名称定位列，找不到时回退到该 sheet 的固定列（0 / 3 / 4）。
+            int languageCol = 0, promoCol = 3, descCol = 4;
+            int headerRowIndex = 0, bestScore = -1;
+            for (int r = 0; r < Math.Min(titleRows.Count, 10); r++)
             {
-                var language = (GetCell(titleRows, i, 0) ?? "").Trim();
-                if (language.Length == 0) continue;
-                if (!result.Languages.TryGetValue(language, out var note)) continue;
-                var title = GetCell(titleRows, i, 4);
-                if (title != null) note.Title = title;
+                int lc = -1, pc = -1, dc = -1, score = 0;
+                var headerRow = titleRows[r];
+                for (int c = 0; c < headerRow.Count; c++)
+                {
+                    var h = (headerRow[c] ?? "").Trim().ToLowerInvariant();
+                    if (h.Length == 0) continue;
+                    if (h == "language" || h == "语言") { lc = c; score++; }
+                    else if (h == "promotional text" || h == "promotionaltext" || h == "promo text") { pc = c; score++; }
+                    else if (h == "description") { dc = c; score++; }
+                }
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    headerRowIndex = r;
+                    if (lc >= 0) languageCol = lc;
+                    if (pc >= 0) promoCol = pc;
+                    if (dc >= 0) descCol = dc;
+                }
+                if (bestScore >= 3) break;
             }
+
+            int storeMatched = 0;
+            for (int i = headerRowIndex + 1; i < titleRows.Count; i++)
+            {
+                var language = (GetCell(titleRows, i, languageCol) ?? "").Trim();
+                if (language.Length == 0 || language.Equals("Language", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!result.Languages.TryGetValue(language, out var note)) continue;
+
+                var promo = GetCell(titleRows, i, promoCol) ?? "";
+                var desc = GetCell(titleRows, i, descCol) ?? "";
+                promo = promo.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+                desc = desc.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+                if (promo.Length > 0) note.PromotionalText = promo;
+                if (desc.Length > 0) note.Description = desc;
+                storeMatched++;
+            }
+            if (storeMatched == 0)
+                result.Warnings.Add($"\"{AppleStoreStringsSheet}\" 中没有匹配到 Promotional Text / Description 数据");
         }
         else
         {
