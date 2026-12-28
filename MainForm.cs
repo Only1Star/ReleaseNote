@@ -358,17 +358,6 @@ public class MainForm : Form
         _lblUpdateStatus.Text = "尚未检查更新";
         AddFullRow(_lblUpdateStatus);
 
-        AddFullRow(new Label
-        {
-            AutoSize = true,
-            MaximumSize = new Size(1100, 0),
-            ForeColor = Color.DimGray,
-            Text = "GitHub Release 更新模式：固定使用仓库 " + UpdateService.DefaultGitHubRepo +
-                   "（不可更改），检查其 tag 版本号最大的 Release（如 v1.0.1，需大于当前版本），并下载附件中的 ReleaseNoteTool-*-win-x64.zip 覆盖更新；" +
-                   "Release 正文作为更新说明，附件 digest 用作 SHA256 校验。Git 地址会在更新弹窗中以超链接显示，点击即可打开。" +
-                   "点击“检查更新”或顶部“检查更新”可主动检查；发现新版本后可选择立即更新、稍后或跳过此版本。",
-        }, 2);
-
         AddSection("保存");
         _btnSaveSettings.Text = "保存配置";
         _btnSaveSettings.AutoSize = true;
