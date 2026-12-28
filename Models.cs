@@ -42,6 +42,63 @@ public class IosConfig
     public Dictionary<string, string> DescriptionsIpt { get; set; } = new();
 
     /// <summary>
+    /// 内置的 App Store locale → Release Notes 语言标签默认映射。
+    /// 当 iosConfig.localNamesIpt 缺失或不包含某个 locale 时作为回退，避免只导入 titlesIpt/descriptionsIpt 时无法映射。
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> DefaultLocalNamesIpt = new Dictionary<string, string>
+    {
+        ["ar-SA"] = "en-US",
+        ["ca"] = "ca",
+        ["cs"] = "cs-CZ",
+        ["da"] = "da-DK",
+        ["de-DE"] = "de-DE",
+        ["el"] = "el-GR",
+        ["en-AU"] = "en-AU",
+        ["en-CA"] = "en-CA",
+        ["en-GB"] = "en-GB",
+        ["en-US"] = "en-US",
+        ["es-ES"] = "es-ES",
+        ["es-MX"] = "es-ES",
+        ["fi"] = "fi-FI",
+        ["fr-CA"] = "fr-CA",
+        ["fr-FR"] = "fr-FR",
+        ["he"] = "en-US",
+        ["hi"] = "en-US",
+        ["hr"] = "hr",
+        ["hu"] = "hu-HU",
+        ["id"] = "id",
+        ["it"] = "it-IT",
+        ["ja"] = "ja-JP",
+        ["ko"] = "ko-KR",
+        ["ms"] = "en-US",
+        ["nl-NL"] = "nl-NL",
+        ["no"] = "en-US",
+        ["pl"] = "pl-PL",
+        ["pt-BR"] = "pt-BR",
+        ["pt-PT"] = "pt-PT",
+        ["ro"] = "ro",
+        ["ru"] = "ru-RU",
+        ["sk"] = "sk",
+        ["sv"] = "sv-SE",
+        ["th"] = "th",
+        ["tr"] = "tr-TR",
+        ["uk"] = "en-US",
+        ["vi"] = "en-US",
+        ["zh-Hans"] = "zh-CN",
+        ["zh-Hant"] = "zh-TW",
+    };
+
+    /// <summary>把 App Store locale 解析为 Release Notes 语言标签：优先 localNamesIpt，其次内置默认映射，最后按相同标签回退。</summary>
+    public string ResolveLanguage(string locale)
+    {
+        if (LocalNamesIpt.TryGetValue(locale, out var mapped) && !string.IsNullOrWhiteSpace(mapped))
+            return mapped;
+        if (DefaultLocalNamesIpt.TryGetValue(locale, out mapped))
+            return mapped;
+        return locale;
+    }
+
+    /// <summary>
     /// 配置中的标题/描述使用字面量 "\n" 表示换行（与 wmtools 浏览器脚本行为一致），
     /// 调用 App Store Connect API 时需要还原成真正的换行符。
     /// </summary>

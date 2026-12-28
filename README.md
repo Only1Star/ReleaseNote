@@ -85,7 +85,7 @@ dotnet build -c Release
       - 若 Google Cloud 项目未启用 Google Sheets API，请在控制台启用，或重新生成带 `https://www.googleapis.com/auth/drive.readonly` scope 的 `refresh_token`。
     - 仅支持 `authorized_user` 凭据 JSON；导入 `service_account` 服务账号 JSON 会提示不支持。
   - 固定地址固定写在程序中，无需填写：`token_uri = https://oauth2.googleapis.com/token`（`authorized_user` 使用此地址）、`https://www.googleapis.com/drive/v3/files/{fileId}/export`
-  - **iOS 文案配置**：点“导入 ReleaseNoteConfig.json...”选择 wmtools 导出的 `ReleaseNoteConfig.json`，导入其中的 `iosConfig`（`localNamesIpt` / `titlesIpt` / `descriptionsIpt` / `help`）；若文件里包含 `releaseNoteId`、`auth`（authorized_user）且对应输入框为空，会顺便带入
+  - **iOS 文案配置**：点“导入 ReleaseNoteConfig.json...”选择 wmtools 导出的 `ReleaseNoteConfig.json`，导入其中的 `iosConfig`（`localNamesIpt` / `titlesIpt` / `descriptionsIpt` / `help`）；若文件里包含 `releaseNoteId`、`auth`（authorized_user）且对应输入框为空，会顺便带入。导入后即保存在 `settings.json`，无需重复导入；只下载/解析 GoogleSheet 时可不导入，此时 Promotional Text / Description 为空。若配置缺少 `localNamesIpt` 或其中没有对应 locale，会使用内置默认语言映射回退（`zh-Hans → zh-CN`、`zh-Hant → zh-TW`、`ar-SA/he/hi/ms/no/uk/vi → en-US` 等），预览中已有文案数据时可直接查询/上传而无需重新导入。
 - **“上传 iOS”页签**输入 App Store Connect API 设置（Issuer ID / Key ID / `.p8` 路径 / App ID / Bundle ID / AppStoreVersions ID）。
 - 下载的 GoogleSheet 默认保存到 `%APPDATA%\ReleaseNoteTool\data\releaseNote.xlsx`。
 - 旧版本已在用户目录保存过 `%APPDATA%\ReleaseNoteTool\config\ReleaseNoteConfig.json` 的，首次启动会自动把其中配置导入到 `settings.json`。
@@ -138,8 +138,8 @@ dotnet build -c Release
 ## 版本匹配与语言映射说明
 
 - 版本匹配：`Release Notes` 工作表第 3 列（C 列）先做精确匹配，找不到再按包含匹配。
-- App Store 版本号：支持 `1.27` 与 `1.27.0` 两种写法（与网页版 `versionString.substring(0, lastIndexOf('.'))` 的规则一致）。
-- 每个 App Store 本地化 locale 通过 `localNamesIpt` 映射为语言标签（如 `zh-Hans → zh-CN`、`ar-SA → en-US`）；映射不到或找不到对应 ReleaseNote 的本地化会被标记并跳过，上传前确认框会列出。
+- App Store 版本号：支持 `1.27` 与 `1.27.0` 两种写法；界面版本号与 App Store `versionString` 精确相同（`1.2.0` 与 `1.2.0`）、去掉最后一段（`1.2` 与 `1.2.0`）以及忽略末尾 `.0` 均视为匹配。App Store Connect API 上传、按 App ID/Bundle ID 查询版本和“生成浏览器脚本”使用同一匹配规则。
+- 每个 App Store 本地化 locale 通过 `localNamesIpt` 映射为语言标签（如 `zh-Hans → zh-CN`、`ar-SA → en-US`）；`localNamesIpt` 缺失或未包含该 locale 时回退到内置默认映射；仍找不到对应 ReleaseNote 的本地化会被标记并跳过，上传前确认框会列出。
 - `titlesIpt` / `descriptionsIpt` 中的字面量 `\n` 在调用 API 时还原为真实换行（与网页版脚本运行时的效果一致）。
 
 ## 命令行模式（便于验证/自动化）

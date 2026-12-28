@@ -46,11 +46,11 @@ public static class ScriptGenerator
                 result.Errors.Add("AppStoreVersionsData 缺少 data.attributes.versionString");
                 return result;
             }
-            var releaseVer = versionString.Contains('.') ? versionString[..versionString.LastIndexOf('.')] : versionString;
+            var releaseVer = AppStoreConnectClient.NormalizeVersionForCompare(versionString);
             result.ReleaseVersion = releaseVer;
-            if (!string.Equals(releaseVer, version.Trim(), StringComparison.Ordinal))
+            if (!AppStoreConnectClient.VersionMatches(versionString, version))
             {
-                result.Errors.Add($"版本号不匹配: {releaseVer} != {version.Trim()}");
+                result.Errors.Add($"版本号不匹配: App Store 为 {versionString}，当前填写 {version.Trim()}");
                 return result;
             }
 
@@ -71,11 +71,7 @@ public static class ScriptGenerator
                 var locale = itemAttrs.TryGetProperty("locale", out var locEl) ? locEl.GetString() ?? "" : "";
                 if (locale.Length == 0) continue;
 
-                if (!iosConfig.LocalNamesIpt.TryGetValue(locale, out var language))
-                {
-                    result.Errors.Add($"{locale}: 未在 localNamesIpt 中配置语言映射");
-                    continue;
-                }
+                var language = iosConfig.ResolveLanguage(locale);
                 if (!localeNotes.TryGetValue(language, out var whatsNew))
                 {
                     result.Errors.Add($"{language} is not find............");

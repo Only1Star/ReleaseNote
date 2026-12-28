@@ -144,7 +144,7 @@ public class AppStoreConnectClient
             return chosen;
         }
 
-        var normalized = all.Where(v => NormalizeVersionForCompare(v.VersionString) == version)
+        var normalized = all.Where(v => VersionMatches(v.VersionString, version))
             .OrderByDescending(v => v.CreatedDate ?? "", StringComparer.Ordinal).ToList();
         if (normalized.Count > 0) return Preferred(normalized);
 
@@ -254,6 +254,30 @@ public class AppStoreConnectClient
     {
         var idx = versionString.LastIndexOf('.');
         return idx > 0 ? versionString[..idx] : versionString;
+    }
+
+    /// <summary>
+    /// 判断 App Store 的 versionString 与界面填写的版本号是否匹配：
+    /// 支持完全相同（1.2.0 == 1.2.0）、去掉最后一段（App Store 1.2.0 == 填写 1.2），
+    /// 以及忽略末尾 .0（1.2.0 == 1.2）。
+    /// </summary>
+    public static bool VersionMatches(string appStoreVersionString, string version)
+    {
+        var a = (appStoreVersionString ?? "").Trim();
+        var v = (version ?? "").Trim();
+        if (a.Length == 0 || v.Length == 0) return false;
+        if (string.Equals(a, v, StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(NormalizeVersionForCompare(a), v, StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(a, NormalizeVersionForCompare(v), StringComparison.OrdinalIgnoreCase)) return true;
+        return string.Equals(TrimTrailingZeroSegments(a), TrimTrailingZeroSegments(v), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string TrimTrailingZeroSegments(string version)
+    {
+        var parts = version.Split('.').ToList();
+        while (parts.Count > 1 && int.TryParse(parts[^1], out var n) && n == 0)
+            parts.RemoveAt(parts.Count - 1);
+        return string.Join('.', parts);
     }
 
     public async Task UpdateLocalizationAsync(LocalizationPatch patch, CancellationToken ct = default)

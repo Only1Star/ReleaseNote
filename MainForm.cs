@@ -591,7 +591,7 @@ public class MainForm : Form
                 return null;
             }
         }
-        if (requireIosConfig && _iosConfig.LocalNamesIpt.Count == 0)
+        if (requireIosConfig && IsIosConfigEmpty(_iosConfig))
         {
             error = "请先在“配置”页签导入 iOS 文案配置（ReleaseNoteConfig.json）";
             return null;
@@ -1235,20 +1235,15 @@ public class MainForm : Form
                 LocalizationId = loc.Id,
                 Locale = loc.Locale,
             };
-            if (!cfg.IosConfig.LocalNamesIpt.TryGetValue(loc.Locale, out var language))
+            var language = cfg.IosConfig.ResolveLanguage(loc.Locale);
+            row.Language = language;
+            if (!_localeNotes.TryGetValue(language, out var whatsNew))
             {
-                row.Status = "未配置语言映射(localNamesIpt)";
-                row.Valid = false;
-            }
-            else if (!_localeNotes.TryGetValue(language, out var whatsNew))
-            {
-                row.Language = language;
                 row.Status = $"缺少 ReleaseNote ({language})";
                 row.Valid = false;
             }
             else
             {
-                row.Language = language;
                 row.PromotionalText = IosConfig.DecodeConfigText(cfg.IosConfig.TitlesIpt.GetValueOrDefault(language));
                 row.Description = IosConfig.DecodeConfigText(cfg.IosConfig.DescriptionsIpt.GetValueOrDefault(language));
                 row.WhatsNew = whatsNew;
@@ -1276,10 +1271,9 @@ public class MainForm : Form
         if (!string.IsNullOrWhiteSpace(settings.AppStoreVersionId))
         {
             info = await client.GetVersionByIdAsync(settings.AppStoreVersionId.Trim(), ct);
-            if (!string.Equals(info.VersionString, version, StringComparison.Ordinal) &&
-                !string.Equals(AppStoreConnectClient.NormalizeVersionForCompare(info.VersionString), version, StringComparison.Ordinal))
+            if (!AppStoreConnectClient.VersionMatches(info.VersionString, version))
             {
-                throw new InvalidOperationException($"版本号不匹配: {AppStoreConnectClient.NormalizeVersionForCompare(info.VersionString)} (App Store 为 {info.VersionString}) != {version}");
+                throw new InvalidOperationException($"版本号不匹配: App Store 为 {info.VersionString}，当前填写 {version.Trim()}");
             }
         }
         else
