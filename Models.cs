@@ -99,6 +99,37 @@ public class IosConfig
     }
 
     /// <summary>
+    /// 按 GoogleSheet Release Notes 实际包含的语言（localeNotes 的键）解析 App Store locale。
+    /// 只有解析结果存在于 localeNotes 且语种主代码与 locale 一致时才视为需要处理的本地化；
+    /// 例如 zh-Hans→zh-CN、es-MX→es-ES、cs→cs-CZ 允许，
+    /// 而 ar-SA/he/hi/ms/no/uk/vi 等回退到 en-US 的 App Store 额外语言返回 false（不显示、不上传、不生成脚本）。
+    /// </summary>
+    public bool TryResolveReleaseNoteLanguage(string locale, IReadOnlyDictionary<string, string> localeNotes, out string language)
+    {
+        language = "";
+        var loc = (locale ?? "").Trim();
+        if (loc.Length == 0 || localeNotes == null || localeNotes.Count == 0) return false;
+
+        var mapped = ResolveLanguage(loc);
+        if (string.IsNullOrWhiteSpace(mapped) || !localeNotes.ContainsKey(mapped)) return false;
+        if (!SamePrimaryLanguage(loc, mapped)) return false;
+
+        language = mapped;
+        return true;
+    }
+
+    private static bool SamePrimaryLanguage(string a, string b)
+    {
+        static string Primary(string tag)
+        {
+            var s = (tag ?? "").Trim();
+            int sep = s.IndexOfAny(new[] { '-', '_' });
+            return (sep > 0 ? s[..sep] : s).ToLowerInvariant();
+        }
+        return Primary(a) == Primary(b);
+    }
+
+    /// <summary>
     /// 配置中的标题/描述使用字面量 "\n" 表示换行（与 wmtools 浏览器脚本行为一致），
     /// 调用 App Store Connect API 时需要还原成真正的换行符。
     /// </summary>

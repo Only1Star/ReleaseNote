@@ -1530,13 +1530,16 @@ public class MainForm : Form
         var list = new List<PlanRow>();
         foreach (var loc in version.Localizations.OrderBy(l => l.Locale, StringComparer.Ordinal))
         {
+            // 语言种类以 GoogleSheet Release Notes 为准：App Store 中多余的本地化不显示、不上传。
+            if (!cfg.IosConfig.TryResolveReleaseNoteLanguage(loc.Locale, _localeNotes, out var language))
+                continue;
+
             var row = new PlanRow
             {
                 LocalizationId = loc.Id,
                 Locale = loc.Locale,
+                Language = language,
             };
-            var language = cfg.IosConfig.ResolveLanguage(loc.Locale);
-            row.Language = language;
             if (!_localeNotes.TryGetValue(language, out var whatsNew))
             {
                 row.Status = $"缺少 ReleaseNote ({language})";

@@ -71,7 +71,8 @@ public static class ScriptGenerator
                 var locale = itemAttrs.TryGetProperty("locale", out var locEl) ? locEl.GetString() ?? "" : "";
                 if (locale.Length == 0) continue;
 
-                var language = iosConfig.ResolveLanguage(locale);
+                if (!iosConfig.TryResolveReleaseNoteLanguage(locale, localeNotes, out var language))
+                    continue; // 不在 GoogleSheet Release Notes 语言范围内的多余语言：不生成脚本
                 if (!localeNotes.TryGetValue(language, out var whatsNew))
                 {
                     result.Errors.Add($"{language} is not find............");

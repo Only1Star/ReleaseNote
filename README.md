@@ -132,7 +132,8 @@ dotnet build -c Release
    - 点击 **查询版本信息** 查看匹配到的版本、状态以及每个本地化的可上传/跳过情况。
    - 点击 **上传 ReleaseNote 到 App Store**，确认后逐个本地化 PATCH 上传，结果和错误显示在表格与“日志”页签。
    - “同时更新 Promotional Text 和 Description”默认勾选（与网页版一致）；取消则仅更新 What's New。
-5. 无 API Key 时可用 **生成浏览器脚本 (备用)** 页签：按“使用说明”从浏览器复制 AppStoreVersions 接口返回的 JSON，粘贴后生成脚本，复制到 App Store Connect 网页开发者工具 Console 运行。脚本生成同样提供 **“同时更新 Promotional Text 和 Description”** 勾选（默认勾选；取消勾选时脚本只包含 `whatsNew`，不会修改 Promotional Text / Description）。
+   - 语言种类以 GoogleSheet `Release Notes` 工作表为准：App Store Connect 中不在 `Release Notes` 语言范围内的多余本地化（如 `ar-SA`、`he`、`hi`、`ms`、`no`、`uk`、`vi` 等会回退到 `en-US` 的额外语言）不会显示在“iOS 本地化预览”/上传列表中，也不会被上传。
+5. 无 API Key 时可用 **生成浏览器脚本 (备用)** 页签：按“使用说明”从浏览器复制 AppStoreVersions 接口返回的 JSON，粘贴后生成脚本，复制到 App Store Connect 网页开发者工具 Console 运行。脚本生成同样提供 **“同时更新 Promotional Text 和 Description”** 勾选（默认勾选；取消勾选时脚本只包含 `whatsNew`，不会修改 Promotional Text / Description）；同样只对 `Release Notes` 中存在的语言生成脚本，多余语言直接忽略。
 
 ## 版本匹配与语言映射说明
 
