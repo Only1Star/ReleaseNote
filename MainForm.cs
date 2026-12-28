@@ -103,6 +103,7 @@ public class MainForm : Form
         LoadSettingsToUi();
         FormClosing += (_, _) =>
         {
+            try { _dgvLocales.EndEdit(); } catch { /* 忽略无效输入 */ }
             // 若 settings.json 读取/解密失败（例如从其他用户或电脑复制而来），关闭时不要用空界面覆盖原文件
             if (!_settingsLoadFailed) SaveSettingsFromUi();
         };
@@ -658,7 +659,7 @@ public class MainForm : Form
         {
             AutoSize = true,
             ForeColor = Color.DarkBlue,
-            Text = "双击单元格或按 F2 编辑 Promotional Text / Description / What's New（多行编辑时 Ctrl+Enter 插入换行；修改后上传和生成脚本都会使用修改后的内容）",
+            Text = "双击单元格或按 F2 编辑 Promotional Text / Description / What's New（多行编辑时 Ctrl+Enter 插入换行；Promotional Text 和 Description 修改后自动保存到本地 settings.json，What's New 与上传/生成脚本会使用修改后的内容）",
             Margin = new Padding(0, 0, 0, 6),
         };
         pageLayout.Controls.Add(hint, 0, 0);
@@ -688,10 +689,25 @@ public class MainForm : Form
         if (e.RowIndex < 0 || e.ColumnIndex < 3 || e.ColumnIndex > 5) return;
         if (_dgvLocales.Rows[e.RowIndex].Tag is not PlanRow row) return;
         var value = NormalizeLf(_dgvLocales.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString() ?? "");
+        bool persist = false;
         switch (e.ColumnIndex)
         {
-            case 3: row.PromotionalText = value; break;
-            case 4: row.Description = value; break;
+            case 3:
+                row.PromotionalText = value;
+                if (!string.IsNullOrWhiteSpace(row.Language))
+                {
+                    _iosConfig.TitlesIpt[row.Language] = value;
+                    persist = true;
+                }
+                break;
+            case 4:
+                row.Description = value;
+                if (!string.IsNullOrWhiteSpace(row.Language))
+                {
+                    _iosConfig.DescriptionsIpt[row.Language] = value;
+                    persist = true;
+                }
+                break;
             case 5: row.WhatsNew = value; break;
             default: return;
         }
@@ -702,6 +718,20 @@ public class MainForm : Form
             WhatsNew = row.WhatsNew,
         };
         Log($"[编辑] 已修改 {row.Locale} 的 {_dgvLocales.Columns[e.ColumnIndex].HeaderText.Replace(" (可编辑)", "")}");
+        if (persist)
+        {
+            var fieldName = e.ColumnIndex == 3 ? "Promotional Text" : "Description";
+            if (_settingsLoadFailed)
+            {
+                Log($"[编辑] settings.json 读取/解密失败，{row.Language} 的 {fieldName} 暂未保存到本地；请先在“配置”页签重新填写凭据并保存配置");
+            }
+            else
+            {
+                SaveSettingsFromUi();
+                UpdateIosConfigUiStatus();
+                Log($"[编辑] 已将 {row.Language} 的 {fieldName} 保存到 {_settingsPath}");
+            }
+        }
     }
 
     private static string NormalizeLf(string? text)

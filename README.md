@@ -125,7 +125,7 @@ dotnet build -c Release
 
 1. 启动 `ReleaseNoteTool.exe`，在 **“配置”** 页签填写/导入 GoogleSheet、Google OAuth 凭据（`authorized_user` JSON）和 iOS 文案配置（首次使用），点击“保存配置”。
 2. 填写版本号（如 `1.27`），点击 **下载 GoogleSheet 并解析**（也可“解析本地 Excel...”）。
-3. 在 **预览文本 (Android/通用)** / **iOS 本地化预览** 页签核对解析结果。iOS 本地化预览表格中 Promotional Text、Description、What's New 三列可直接双击单元格（或按 F2）编辑，修改内容会保留并在后续的 API 上传和“生成浏览器脚本”中使用（重新解析新版本时清空修改）。
+3. 在 **预览文本 (Android/通用)** / **iOS 本地化预览** 页签核对解析结果。iOS 本地化预览表格中 Promotional Text、Description、What's New 三列可直接双击单元格（或按 F2）编辑，修改内容会保留并在后续的 API 上传和“生成浏览器脚本”中使用。其中 **Promotional Text 和 Description 修改后会自动写回 `settings.json` 的 `IosConfig.titlesIpt` / `descriptionsIpt` 并保存到本地**，重新解析或重启程序后仍保留；What's New 来自 GoogleSheet 版本内容，重新解析新版本时清空修改。
 4. 上传 iOS（**上传 iOS (App Store Connect API)** 页签）：
    - 在 App Store Connect → 用户和访问 → 集成 → App Store Connect API 创建 Key（App Manager 及以上权限），获取 **Issuer ID**、**Key ID** 并下载 `.p8`（只可下载一次）。
    - 填写 Issuer ID、Key ID、私钥文件；填写 **App ID** 或 **Bundle ID**（按顶部版本号自动查询版本），或者直接填写 **AppStoreVersions ID**（网页流程中过滤 `AppStoreVersions` 得到的 ID）。
