@@ -106,8 +106,9 @@ dotnet build -c Release
 
 ### GitHub Release 约定
 
-- **版本号**：取 Release 的 `tag_name`，去掉 `v` 前缀后按 `主.次.修订` 比较（如 `v1.0.1`）；只有大于当前程序版本才会提示更新，`draft` 会被忽略，`prerelease` 也参与比较。
-- **更新说明**：使用 Release 正文（`body`）。
+- **版本号**：取 Release 的 tag（去掉 `v` 前缀后按 `主.次.修订` 比较，如 `v1.0.1`）；只有大于当前程序版本才会提示更新，`draft` 会被忽略，`prerelease` 也参与比较。
+- **数据来源**：读取 `https://github.com/Only1Star/ReleaseNote/releases.atom` 和 release 的 `expanded_assets` 页面，不调用 `api.github.com`，避免匿名 GitHub API 频率限制（HTTP 403 rate limit exceeded）。
+- **更新说明**：使用 Release 正文（`body`，HTML 转为纯文本）。
 - **更新包附件**：程序自动选择 Release 附件中的 `ReleaseNoteTool-*-win-x64.zip`（优先带 `win-x64` 的 zip，其次普通 zip，再次非 Setup 的 `ReleaseNoteTool*.exe`）；**请勿只上传 `Setup-*.exe`**，否则没有可用更新包。
 - **校验**：使用 GitHub 附件的 `digest`（`sha256:...`）做 SHA256 校验；没有 digest 时跳过校验。
 - 弹窗中的 Git 地址超链接可直接在浏览器打开仓库页面并手动下载 Release 附件。

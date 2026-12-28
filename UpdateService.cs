@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace ReleaseNoteTool;
 
@@ -155,49 +158,49 @@ public static class UpdateService
         };
     }
 
-    /// <summary>从 GitHub 仓库的 Releases 中取版本号最大的正式/预发布 Release（忽略 draft）。</summary>
+    /// <summary>
+    /// 从 GitHub 仓库的 Releases 中取版本号最大的正式/预发布 Release（忽略 draft）。
+    /// 使用 github.com 的 releases.atom 与 expanded_assets 页面，不调用 api.github.com，避免匿名 API 频率限制。
+    /// </summary>
     private static async Task<UpdateInfo?> CheckGitHubReleaseAsync(string source, string owner, string repo, CancellationToken ct)
     {
-        var apiUrl = $"https://api.github.com/repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repo)}/releases?per_page=100";
-        using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
-        req.Headers.Accept.ParseAdd("application/vnd.github+json");
-        req.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
-        req.Headers.TryAddWithoutValidation("Cache-Control", "no-cache");
-        req.Headers.TryAddWithoutValidation("Pragma", "no-cache");
+        var feedUrl = $"https://github.com/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repo)}/releases.atom";
+        var feedXml = await FetchTextAsync(feedUrl, "application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8", ct);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        var body = await resp.Content.ReadAsStringAsync(timeout.Token);
-        if (!resp.IsSuccessStatusCode)
+        XDocument feed;
+        try
         {
-            string hint = "";
-            if ((int)resp.StatusCode == 404)
-                hint = "\n请确认 GitHub 仓库地址正确、仓库为公开且已发布 Release。";
-            else if ((int)resp.StatusCode == 403 && body.IndexOf("rate limit", StringComparison.OrdinalIgnoreCase) >= 0)
-                hint = "\nGitHub API 匿名访问频率受限，请稍后再试。";
-            throw new InvalidOperationException($"获取 GitHub Release 失败: HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}{hint}\n{Truncate(body, 500)}");
+            feed = XDocument.Parse(feedXml);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException("解析 GitHub Release 列表失败: " + ex.Message);
         }
 
-        using var doc = JsonDocument.Parse(body);
-        if (doc.RootElement.ValueKind != JsonValueKind.Array)
-            throw new InvalidOperationException("GitHub Release 响应格式错误：应为 JSON 数组");
-
+        XNamespace ns = "http://www.w3.org/2005/Atom";
         Version? bestVersion = null;
-        JsonElement bestRelease = default;
         string bestTag = "";
-        foreach (var rel in doc.RootElement.EnumerateArray())
+        string bestNotesHtml = "";
+        string bestReleasePage = "";
+        foreach (var entry in feed.Root?.Elements(ns + "entry") ?? Enumerable.Empty<XElement>())
         {
-            if (rel.ValueKind != JsonValueKind.Object) continue;
-            if (rel.TryGetProperty("draft", out var draftEl) && draftEl.ValueKind == JsonValueKind.True) continue;
-            var tag = GetString(rel, "tag_name");
+            var href = entry.Elements(ns + "link")
+                .Select(l => (string?)l.Attribute("href"))
+                .FirstOrDefault(h => !string.IsNullOrWhiteSpace(h) && h.Contains("/releases/tag/", StringComparison.OrdinalIgnoreCase))
+                ?? "";
+            var tag = ExtractTagFromReleaseUrl(href);
+            if (tag.Length == 0)
+                tag = (string?)entry.Element(ns + "title") ?? "";
             if (!TryParseVersion(tag, out var version)) continue;
-            if (bestVersion == null || version > bestVersion)
-            {
-                bestVersion = version;
-                bestRelease = rel;
-                bestTag = tag;
-            }
+            if (bestVersion != null && version <= bestVersion) continue;
+
+            bestVersion = version;
+            bestTag = tag.Trim();
+            bestNotesHtml = (string?)entry.Element(ns + "content") ?? "";
+            bestReleasePage = href.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                              href.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                ? href
+                : $"https://github.com/{(href.StartsWith("/") ? "" : "/")}{href}";
         }
         if (bestVersion == null)
             throw new InvalidOperationException($"GitHub 仓库 {owner}/{repo} 中没有找到带版本号的 Release（tag 示例: v1.0.1）");
@@ -205,10 +208,10 @@ public static class UpdateService
         if (!IsNewer(bestVersion, CurrentVersion))
             return null;
 
-        var (_, assetUrl, assetDigest) = SelectReleaseAsset(bestRelease, owner, repo, bestTag);
-        var releasePageUrl = GetString(bestRelease, "html_url");
-        if (string.IsNullOrWhiteSpace(releasePageUrl))
-            releasePageUrl = $"https://github.com/{owner}/{repo}/releases/tag/{Uri.EscapeDataString(bestTag)}";
+        var (assetUrl, assetDigest) = await SelectReleaseAssetAsync(owner, repo, bestTag, bestVersion, ct);
+        var releasePageUrl = string.IsNullOrWhiteSpace(bestReleasePage)
+            ? $"https://github.com/{owner}/{repo}/releases/tag/{Uri.EscapeDataString(bestTag)}"
+            : bestReleasePage;
 
         string? sha256 = null;
         if (!string.IsNullOrWhiteSpace(assetDigest))
@@ -223,7 +226,7 @@ public static class UpdateService
             Version = bestVersion,
             VersionText = FormatVersion(bestVersion),
             Url = assetUrl,
-            Notes = GetString(bestRelease, "body"),
+            Notes = HtmlToText(bestNotesHtml),
             Sha256 = sha256,
             ManifestLocation = source,
             ReleasePageUrl = releasePageUrl,
@@ -231,50 +234,120 @@ public static class UpdateService
         };
     }
 
-    /// <summary>选择 Release 中的更新包附件：优先 ReleaseNoteTool-*-win-x64.zip，其次普通 zip，再次非 Setup 的 ReleaseNoteTool*.exe。</summary>
-    private static (string Name, string DownloadUrl, string Digest) SelectReleaseAsset(
-        JsonElement release, string owner, string repo, string tag)
+    private static string ExtractTagFromReleaseUrl(string url)
     {
-        var candidates = new List<(string Name, string Url, string Digest, int Priority)>();
-        if (release.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
+        const string marker = "/releases/tag/";
+        int idx = url.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return "";
+        var tag = url[(idx + marker.Length)..];
+        int cut = tag.IndexOfAny(new[] { '/', '?', '#' });
+        if (cut >= 0) tag = tag[..cut];
+        return Uri.UnescapeDataString(tag);
+    }
+
+    /// <summary>
+    /// 从 Release 页面附件列表选择更新包并读取 digest；优先 ReleaseNoteTool-*-win-x64.zip，
+    /// 其次普通 zip，再次非 Setup 的 ReleaseNoteTool*.exe。页面请求失败时回退到约定文件名。
+    /// </summary>
+    private static async Task<(string DownloadUrl, string Digest)> SelectReleaseAssetAsync(
+        string owner, string repo, string tag, Version version, CancellationToken ct)
+    {
+        string? html = null;
+        var assetsUrl = $"https://github.com/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repo)}/releases/expanded_assets/{Uri.EscapeDataString(tag)}";
+        try
         {
-            foreach (var asset in assetsEl.EnumerateArray())
-            {
-                if (asset.ValueKind != JsonValueKind.Object) continue;
-                var name = GetString(asset, "name");
-                if (name.Length == 0) continue;
-                if (name.IndexOf("setup", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-
-                int priority;
-                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                {
-                    priority = name.IndexOf("win-x64", StringComparison.OrdinalIgnoreCase) >= 0 ? 0 : 1;
-                }
-                else if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (name.IndexOf("ReleaseNoteTool", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    priority = 2;
-                }
-                else
-                {
-                    continue;
-                }
-
-                var url = GetString(asset, "browser_download_url");
-                if (string.IsNullOrWhiteSpace(url))
-                {
-                    var apiAssetUrl = GetString(asset, "url");
-                    if (string.IsNullOrWhiteSpace(apiAssetUrl)) continue;
-                    url = apiAssetUrl;
-                }
-                candidates.Add((name, url, GetString(asset, "digest"), priority));
-            }
+            html = await FetchTextAsync(assetsUrl, "text/html, application/xhtml+xml;q=0.9, */*;q=0.8", ct);
         }
-        if (candidates.Count == 0)
-            throw new InvalidOperationException(
-                $"GitHub Release {tag} 未上传可用的更新包附件（需要 ReleaseNoteTool-*-win-x64.zip 或 ReleaseNoteTool*.exe，且不能是 Setup 安装包）");
-        var best = candidates.OrderBy(c => c.Priority).First();
-        return (best.Name, best.Url, best.Digest);
+        catch
+        {
+            // 页面结构/网络异常时回退到约定下载地址（与发布步骤中的附件命名一致）
+        }
+
+        if (html != null)
+        {
+            var candidates = ParseExpandedAssets(html);
+            if (candidates.Count == 0)
+                throw new InvalidOperationException(
+                    $"GitHub Release {tag} 未上传可用的更新包附件（需要 ReleaseNoteTool-*-win-x64.zip 或 ReleaseNoteTool*.exe，且不能是 Setup 安装包）");
+            var best = candidates.OrderBy(c => c.Priority).First();
+            return (best.Url, best.Digest);
+        }
+
+        var fallbackName = $"ReleaseNoteTool-{FormatVersion(version)}-win-x64.zip";
+        var fallbackUrl = $"https://github.com/{owner}/{repo}/releases/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(fallbackName)}";
+        return (fallbackUrl, "");
+    }
+
+    private static List<(string Name, string Url, string Digest, int Priority)> ParseExpandedAssets(string html)
+    {
+        var result = new List<(string Name, string Url, string Digest, int Priority)>();
+        foreach (var block in html.Split("<li", StringSplitOptions.RemoveEmptyEntries))
+        {
+            string? href = null;
+            foreach (Match m in Regex.Matches(block, "href=\"([^\"]+)\""))
+            {
+                var candidate = WebUtility.HtmlDecode(m.Groups[1].Value);
+                if (candidate.IndexOf("/releases/download/", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                href = candidate;
+                break;
+            }
+            if (href == null) continue;
+
+            var path = href;
+            if (Uri.TryCreate(href, UriKind.Absolute, out var abs)) path = abs.AbsolutePath;
+            if (!Uri.TryCreate("https://github.com" + (path.StartsWith("/") ? path : "/" + path), UriKind.Absolute, out var fullUri)) continue;
+            var name = Uri.UnescapeDataString(fullUri.Segments[^1]);
+            int priority = GetAssetPriority(name);
+            if (priority < 0) continue;
+
+            var digestMatch = Regex.Match(block, "sha256:([0-9a-fA-F]{64})");
+            var digest = digestMatch.Success ? "sha256:" + digestMatch.Groups[1].Value : "";
+            result.Add((name, fullUri.AbsoluteUri, digest, priority));
+        }
+        return result;
+    }
+
+    private static int GetAssetPriority(string name)
+    {
+        if (name.IndexOf("setup", StringComparison.OrdinalIgnoreCase) >= 0) return -1;
+        if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            return name.IndexOf("win-x64", StringComparison.OrdinalIgnoreCase) >= 0 ? 0 : 1;
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            return name.IndexOf("ReleaseNoteTool", StringComparison.OrdinalIgnoreCase) >= 0 ? 2 : -1;
+        return -1;
+    }
+
+    private static async Task<string> FetchTextAsync(string url, string accept, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.TryAddWithoutValidation("Accept", accept);
+        req.Headers.TryAddWithoutValidation("Cache-Control", "no-cache");
+        req.Headers.TryAddWithoutValidation("Pragma", "no-cache");
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        var body = await resp.Content.ReadAsStringAsync(timeout.Token);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string hint = (int)resp.StatusCode == 404
+                ? "\n请确认 GitHub 仓库地址正确、仓库为公开且已发布 Release。"
+                : "";
+            throw new InvalidOperationException($"获取 GitHub Release 信息失败: HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}{hint}\n{Truncate(body, 200)}");
+        }
+        return body;
+    }
+
+    private static string HtmlToText(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return "";
+        var s = Regex.Replace(html, @"<\s*br\s*/?\s*>", "\n", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"<\s*/\s*(p|div|li|h[1-6]|tr)\s*>", "\n", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"<[^>]+>", "");
+        s = WebUtility.HtmlDecode(s);
+        s = s.Replace("\r\n", "\n").Replace('\r', '\n');
+        s = Regex.Replace(s, @"\n{3,}", "\n\n");
+        return s.Trim();
     }
 
     /// <summary>识别 GitHub 仓库地址：owner/repo、https://github.com/owner/repo、https://api.github.com/repos/owner/repo 等。</summary>
